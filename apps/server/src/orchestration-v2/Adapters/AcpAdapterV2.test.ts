@@ -6495,13 +6495,31 @@ describe("AcpAdapterV2", () => {
         },
         { requestId: "id-only-permission-terminal", method: "terminal/create" },
       ).pipe(Effect.exit);
+      // An execute grant never covers a delete outside the thread's folders.
+      const guardedDeleteExit = yield* createTerminal(
+        {
+          sessionId: "mock-session-1",
+          command: "rm",
+          args: [
+            "-rf",
+            NodePath.join(NodeOS.tmpdir(), "t3-acp-delete-guard-outside-never-created"),
+          ],
+        },
+        { requestId: "id-only-permission-guarded-delete", method: "terminal/create" },
+      ).pipe(Effect.exit);
       assert.deepEqual(
         {
           prompt: approval.prompt,
           requestKind: approval.requestKind,
           terminalCreated: Exit.isSuccess(terminalExit),
+          guardedDeleteCreated: Exit.isSuccess(guardedDeleteExit),
         },
-        { prompt: "git status", requestKind: "command", terminalCreated: granted },
+        {
+          prompt: "git status",
+          requestKind: "command",
+          terminalCreated: granted,
+          guardedDeleteCreated: false,
+        },
       );
 
       yield* runtime.interruptTurn({ providerThread, providerTurnId });
