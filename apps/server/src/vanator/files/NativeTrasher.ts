@@ -89,10 +89,13 @@ interface ShFileOpStruct {
 
 type ShFileOperationFn = (op: ShFileOpStruct) => number;
 type GetDriveTypeFn = (rootPath: string) => number;
+/** Returns the mount root of the volume holding `target`, or null when Windows cannot resolve it. */
+type GetVolumePathNameFn = (target: string) => string | null;
 
 export interface NativeTrasherBindings {
   readonly shFileOperationW?: ShFileOperationFn;
   readonly getDriveTypeW?: GetDriveTypeFn;
+  readonly getVolumePathNameW?: GetVolumePathNameFn;
 }
 
 function extractDriveRoot(target: string): string | null {
@@ -129,6 +132,25 @@ function bindGetDriveTypeW(koffi: typeof Koffi): GetDriveTypeFn {
   return (rootPath) => getDriveTypeW(rootPath) as number;
 }
 
+const VOLUME_PATH_BUFFER_CHARS = 32_768;
+
+function bindGetVolumePathNameW(koffi: typeof Koffi): GetVolumePathNameFn {
+  const kernel32 = koffi.load("kernel32.dll");
+  const getVolumePathNameW = kernel32.func("GetVolumePathNameW", "bool", [
+    "str16",
+    "uint16_t *",
+    "uint32_t",
+  ]);
+  return (target) => {
+    const buffer = Buffer.alloc(VOLUME_PATH_BUFFER_CHARS * 2);
+    if (!getVolumePathNameW(target, buffer, VOLUME_PATH_BUFFER_CHARS)) return null;
+    const text = buffer.toString("utf16le");
+    const end = text.indexOf("\0");
+    const root = end === -1 ? text : text.slice(0, end);
+    return root.length === 0 ? null : root;
+  };
+}
+
 const require = NodeModule.createRequire(import.meta.url);
 
 const make = Effect.fn("NativeTrasher.make")(function* (bindings?: NativeTrasherBindings) {
@@ -137,6 +159,7 @@ const make = Effect.fn("NativeTrasher.make")(function* (bindings?: NativeTrasher
   let cachedKoffi: typeof Koffi | undefined;
   let cachedOp: ShFileOperationFn | undefined = bindings?.shFileOperationW;
   let cachedGetDriveType: GetDriveTypeFn | undefined = bindings?.getDriveTypeW;
+  let cachedGetVolumePathName: GetVolumePathNameFn | undefined = bindings?.getVolumePathNameW;
 
   const loadKoffi = (): typeof Koffi => {
     if (cachedKoffi === undefined) {
@@ -157,6 +180,13 @@ const make = Effect.fn("NativeTrasher.make")(function* (bindings?: NativeTrasher
       cachedGetDriveType = bindGetDriveTypeW(loadKoffi());
     }
     return cachedGetDriveType;
+  };
+
+  const loadGetVolumePathName = (): GetVolumePathNameFn => {
+    if (cachedGetVolumePathName === undefined) {
+      cachedGetVolumePathName = bindGetVolumePathNameW(loadKoffi());
+    }
+    return cachedGetVolumePathName;
   };
 
   const trash: NativeTrasher["Service"]["trash"] = Effect.fn("NativeTrasher.trash")(
@@ -187,14 +217,30 @@ const make = Effect.fn("NativeTrasher.make")(function* (bindings?: NativeTrasher
         options?.driveCheckPaths === undefined ? paths : [...paths, ...options.driveCheckPaths];
       const checkedDrives = new Set<string>();
       for (const entry of pathsToVerify) {
-        const driveRoot = extractDriveRoot(entry);
-        if (driveRoot === null) {
+        if (extractDriveRoot(entry) === null) {
           return yield* new NativeTrasherError({
             code: "recycle_bin_unavailable",
             reason: `Recycle Bin is not available for path "${entry}" (drive is not a fixed local disk); nothing was deleted.`,
           });
         }
-        if (checkedDrives.has(driveRoot)) continue;
+        // A volume mounted in a folder of a fixed drive (C:\MountedUsb) has its own drive type.
+        const volumeRoot = yield* Effect.try({
+          try: () => loadGetVolumePathName()(entry),
+          catch: (cause) =>
+            new NativeTrasherError({
+              code: "recycle_bin_unavailable",
+              reason: `Could not resolve the volume of "${entry}"; nothing was deleted.`,
+              cause,
+            }),
+        });
+        if (volumeRoot === null) {
+          return yield* new NativeTrasherError({
+            code: "recycle_bin_unavailable",
+            reason: `Could not resolve the volume of "${entry}"; nothing was deleted.`,
+          });
+        }
+        const driveRoot = volumeRoot.endsWith("\\") ? volumeRoot : `${volumeRoot}\\`;
+        if (checkedDrives.has(driveRoot.toLowerCase())) continue;
         const driveType = yield* Effect.try({
           try: () => loadGetDriveType()(driveRoot),
           catch: (cause) =>
@@ -213,7 +259,7 @@ const make = Effect.fn("NativeTrasher.make")(function* (bindings?: NativeTrasher
             reason: `Recycle Bin is not available on drive "${driveRoot}" (drive type ${driveType} is not a fixed local disk); nothing was deleted.`,
           });
         }
-        checkedDrives.add(driveRoot);
+        checkedDrives.add(driveRoot.toLowerCase());
       }
 
       const op: ShFileOpStruct = {
