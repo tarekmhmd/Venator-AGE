@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
+import * as ServerConfig from "../../config.ts";
 import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../../mcp/PreviewAutomationBroker.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
@@ -83,7 +84,29 @@ function matchHostAppPage(page: PreviewAutomationStatus): SensitiveOriginMatch |
   return { host: host ?? "T3 Code", matched: "T3 Code", source: "built-in" };
 }
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"]);
+
+// The server's own loopback address is the web UI too, whatever its tab title says.
+function matchOwnOrigin(
+  page: PreviewAutomationStatus,
+  server: { readonly port: number; readonly host: string | undefined },
+): SensitiveOriginMatch | undefined {
+  if (page.url === null) return undefined;
+  let url: URL;
+  try {
+    url = new URL(page.url);
+  } catch {
+    return undefined;
+  }
+  const port = url.port === "" ? (url.protocol === "https:" ? 443 : 80) : Number(url.port);
+  const host = url.hostname.toLowerCase();
+  const ownHost = server.host?.toLowerCase();
+  if (port !== server.port || !(LOOPBACK_HOSTS.has(host) || host === ownHost)) return undefined;
+  return { host: url.host, matched: "T3 Code", source: "built-in" };
+}
+
 const make = Effect.gen(function* () {
+  const serverConfig = yield* ServerConfig.ServerConfig;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const store = yield* VanatorStore.VanatorStore;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -119,7 +142,9 @@ const make = Effect.gen(function* () {
         ),
       );
       const match =
-        matchHostAppPage(page) ?? matchSensitiveOrigin(page.url, policy.sensitiveOrigins);
+        matchHostAppPage(page) ??
+        matchOwnOrigin(page, serverConfig) ??
+        matchSensitiveOrigin(page.url, policy.sensitiveOrigins);
       if (match === undefined) return;
 
       if (capture) {
