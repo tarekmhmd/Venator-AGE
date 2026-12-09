@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 
+import * as ServerConfig from "../../config.ts";
 import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../../mcp/PreviewAutomationBroker.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
@@ -46,6 +47,7 @@ const runGate = (input: PreviewCheckpoint.PreviewGateInput, options: HarnessOpti
     const layer = PreviewCheckpoint.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
+          Layer.succeed(ServerConfig.ServerConfig, { port: 3773, host: undefined } as never),
           Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({
             invoke: () =>
               options.statusFails
@@ -192,6 +194,8 @@ describe("PreviewCheckpoint.gate", () => {
       for (const page of [
         { url: "http://127.0.0.1:3773/", title: "Project / Thread - T3 Code" },
         { url: "https://app.t3.codes/" },
+        { url: "http://localhost:3773/login" },
+        { url: "http://[::1]:3773/" },
       ]) {
         const { result, asked } = yield* runGate({ tool: "preview_act", action: "click" }, page);
         expect(result._tag).toBe("Success");
