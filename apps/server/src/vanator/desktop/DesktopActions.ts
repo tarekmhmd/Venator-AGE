@@ -950,10 +950,13 @@ const make = Effect.gen(function* () {
     // One synchronous step, so stopAll either sees this run or this run sees the stop.
     const signals = yield* Effect.sync(() => {
       // A run that began before the last global stop stays stopped, even if it had not yet
-      // touched the desktop when the stop landed; a run started after it resumes.
+      // touched the desktop when the stop landed; a run started after it resumes. A run with no
+      // start time falls back to its request time, and fails closed when it has neither.
+      const runStartedAt = activeRun.startedAt ?? activeRun.requestedAt;
       const predatesStop =
-        activeRun.startedAt != null &&
-        DateTime.toEpochMillis(activeRun.startedAt) <= lastGlobalStopAt;
+        runStartedAt == null
+          ? lastGlobalStopAt !== Number.NEGATIVE_INFINITY
+          : DateTime.toEpochMillis(runStartedAt) <= lastGlobalStopAt;
       if (predatesStop) addBoundedSet(stoppedRuns, runKey);
       if (predatesStop || stopEpoch !== entryStopEpoch) return undefined;
       if (stoppedRuns.has(runKey)) return undefined;
