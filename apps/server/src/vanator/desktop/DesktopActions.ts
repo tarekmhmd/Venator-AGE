@@ -313,7 +313,7 @@ const make = Effect.gen(function* () {
   const executionLock = yield* Semaphore.make(1);
   let globalStopSignal = Deferred.makeUnsafe<void>();
   let stopEpoch = 0;
-  let lastGlobalStopAt = 0;
+  let lastGlobalStopAt = Number.NEGATIVE_INFINITY;
   const threadStopSignals = new Map<ThreadId, Deferred.Deferred<void>>();
   const activeDesktopRuns = new Map<ThreadId, RunId>();
   const stoppedRuns = new Set<string>();
@@ -949,16 +949,13 @@ const make = Effect.gen(function* () {
     const runKey = runKeyOf(threadId, activeRun.id);
     // One synchronous step, so stopAll either sees this run or this run sees the stop.
     const signals = yield* Effect.sync(() => {
-      if (stopEpoch !== entryStopEpoch) {
-        // Only the run the stop cut into stays stopped; one that started after it resumes.
-        if (
-          activeRun.startedAt != null &&
-          DateTime.toEpochMillis(activeRun.startedAt) <= lastGlobalStopAt
-        ) {
-          addBoundedSet(stoppedRuns, runKey);
-        }
-        return undefined;
-      }
+      // A run that began before the last global stop stays stopped, even if it had not yet
+      // touched the desktop when the stop landed; a run started after it resumes.
+      const predatesStop =
+        activeRun.startedAt != null &&
+        DateTime.toEpochMillis(activeRun.startedAt) <= lastGlobalStopAt;
+      if (predatesStop) addBoundedSet(stoppedRuns, runKey);
+      if (predatesStop || stopEpoch !== entryStopEpoch) return undefined;
       if (stoppedRuns.has(runKey)) return undefined;
       activeDesktopRuns.set(threadId, activeRun.id);
       return { globalSignal: globalStopSignal, threadSignal: threadStopSignalOf(threadId) };
@@ -1078,6 +1075,20 @@ const make = Effect.gen(function* () {
 
           yield* requireDesktopEnabled;
           yield* requireNotStopped(runKey);
+          // The user may have stopped the thread while the action waited for approval or the lock.
+          const stillActive = yield* threadManagement.getThreadRecords(threadId, ["runs"]).pipe(
+            Effect.map((records) => {
+              const current = ThreadManagementService.latestActiveRun(records);
+              return current?.id === activeRun.id && current.rootNodeId === rootNodeId;
+            }),
+            Effect.orElseSucceed(() => false),
+          );
+          if (!stillActive) {
+            return yield* new DesktopToolError({
+              code: "parent_not_active",
+              reason: "The run ended before this desktop action could execute.",
+            });
+          }
           const result = yield* runtime
             .callTool({ name: tool, arguments: resolved.rewrittenArgs })
             .pipe(
