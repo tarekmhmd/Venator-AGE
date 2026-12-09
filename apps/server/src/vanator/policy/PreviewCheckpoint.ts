@@ -37,7 +37,8 @@ export type PreviewGatedTool =
   | "preview_evaluate"
   | "preview_dialog"
   | "preview_snapshot"
-  | "preview_recording_start";
+  | "preview_recording_start"
+  | "preview_recording_stop";
 
 export interface PreviewGateInput {
   readonly tool: PreviewGatedTool;
@@ -47,7 +48,9 @@ export interface PreviewGateInput {
 }
 
 const isCapture = (tool: PreviewGatedTool) =>
-  tool === "preview_snapshot" || tool === "preview_recording_start";
+  tool === "preview_snapshot" ||
+  tool === "preview_recording_start" ||
+  tool === "preview_recording_stop";
 
 export class PreviewCheckpoint extends Context.Service<
   PreviewCheckpoint,
