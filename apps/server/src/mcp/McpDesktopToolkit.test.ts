@@ -600,6 +600,16 @@ describe("McpDesktopToolkit", () => {
           expect(disabled.isError).toBe(true);
           expect(yield* Ref.get(harness.authorizedInputs)).toHaveLength(1);
           expect(yield* Ref.get(harness.runtimeCalls)).toEqual([]);
+          // Only the refusal before the checkpoint is audited here; the checkpoint audits approvals.
+          expect(yield* Ref.get(harness.auditedRows)).toEqual([
+            expect.objectContaining({
+              tool: "Click",
+              decision: "refuse",
+              approver: "policy",
+              outcome: "refused",
+              floorRule: "capability_denied",
+            }),
+          ]);
         }),
       ).pipe(Effect.provide(harness.fullLayer));
     }),
@@ -630,6 +640,14 @@ describe("McpDesktopToolkit", () => {
           expect(res.isError).toBe(true);
           expect(textOf(res)).toContain("active run");
           expect(yield* Ref.get(harness.runtimeCalls)).toEqual([]);
+          expect(yield* Ref.get(harness.auditedRows)).toEqual([
+            expect.objectContaining({
+              tool: "Snapshot",
+              decision: "refuse",
+              outcome: "refused",
+              floorRule: "parent_not_active",
+            }),
+          ]);
         }),
       ).pipe(Effect.provide(harness.fullLayer));
     }),
