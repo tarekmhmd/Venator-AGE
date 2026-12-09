@@ -88,6 +88,7 @@ function makeHarness(options?: {
   ) => PolicyCheckpoint.AuthorizeResult;
   readonly trashError?: NativeTrasher.NativeTrasherError;
   readonly extraRoots?: ReadonlyArray<string>;
+  readonly auditFails?: boolean;
 }) {
   return Effect.gen(function* () {
     const existingSet = new Set(
@@ -111,6 +112,7 @@ function makeHarness(options?: {
     const trashedCalls = yield* Ref.make<Array<ReadonlyArray<string>>>([]);
     const authorizedInputs = yield* Ref.make<Array<PolicyCheckpoint.AuthorizeInput>>([]);
     const auditedRows = yield* Ref.make<Array<VanatorStore.AppendDesktopActionInput>>([]);
+    const driveCheckCalls = yield* Ref.make<Array<ReadonlyArray<string> | undefined>>([]);
 
     const fsLayer = FileSystem.layerNoop({
       exists: (target) => Effect.succeed(existingSet.has(target.toLowerCase())),
@@ -119,9 +121,10 @@ function makeHarness(options?: {
     });
 
     const trasherLayer = Layer.mock(NativeTrasher.NativeTrasher)({
-      trash: (paths) =>
+      trash: (paths, trashOptions) =>
         Effect.gen(function* () {
           yield* Ref.update(trashedCalls, (list) => [...list, paths]);
+          yield* Ref.update(driveCheckCalls, (list) => [...list, trashOptions?.driveCheckPaths]);
           if (options?.trashError !== undefined) {
             return yield* options.trashError;
           }
@@ -144,7 +147,9 @@ function makeHarness(options?: {
 
     const storeLayer = Layer.mock(VanatorStore.VanatorStore)({
       appendAction: (row) =>
-        Ref.update(auditedRows, (list) => [...list, row]).pipe(Effect.as({} as never)),
+        options?.auditFails === true
+          ? Effect.fail(new Error("audit store unavailable") as never)
+          : Ref.update(auditedRows, (list) => [...list, row]).pipe(Effect.as({} as never)),
     });
 
     const threadsLayer = Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -196,9 +201,11 @@ function makeHarness(options?: {
       ),
     );
 
-    return { fullLayer, trashedCalls, authorizedInputs, auditedRows };
+    return { fullLayer, trashedCalls, authorizedInputs, auditedRows, driveCheckCalls };
   });
 }
+
+const driveLetterVolume = (target: string) => `${target.slice(0, 2).toUpperCase()}\\`;
 
 describe("NativeTrasher", () => {
   it("encodes double-NUL-terminated UTF-16LE buffers for SHFileOperationW", () => {
@@ -235,6 +242,7 @@ describe("NativeTrasher", () => {
         let shCalls = 0;
 
         const layer = NativeTrasher.layerWith({
+          getVolumePathNameW: driveLetterVolume,
           getDriveTypeW: (rootPath) => {
             checkedDrives.push(rootPath);
             // 3 = DRIVE_FIXED, 2 = DRIVE_REMOVABLE
@@ -269,6 +277,7 @@ describe("NativeTrasher", () => {
       let shCalls = 0;
 
       const layer = NativeTrasher.layerWith({
+        getVolumePathNameW: driveLetterVolume,
         getDriveTypeW: (rootPath) => {
           checkedDrives.push(rootPath);
           return 3;
@@ -289,6 +298,38 @@ describe("NativeTrasher", () => {
 
       expect(checkedDrives).toEqual(["C:\\"]);
       expect(shCalls).toBe(1);
+    }),
+  );
+
+  it.effect("checks the drive type of a volume mounted in a folder, not its host drive", () =>
+    Effect.gen(function* () {
+      const checkedRoots: Array<string> = [];
+      let shCalls = 0;
+
+      const layer = NativeTrasher.layerWith({
+        getVolumePathNameW: (target) =>
+          target.toLowerCase().startsWith("c:\\mountedusb\\") ? "C:\\MountedUsb\\" : "C:\\",
+        getDriveTypeW: (rootPath) => {
+          checkedRoots.push(rootPath);
+          return rootPath === "C:\\" ? 3 : 2;
+        },
+        shFileOperationW: () => {
+          shCalls += 1;
+          return 0;
+        },
+      }).pipe(
+        Layer.provide(Layer.succeed(HostProcess.Platform, "win32")),
+        Layer.provide(Layer.succeed(HostProcess.Architecture, "x64")),
+      );
+
+      const err = yield* Effect.gen(function* () {
+        const trasher = yield* NativeTrasher.NativeTrasher;
+        return yield* trasher.trash(["C:\\MountedUsb\\photo.jpg"]).pipe(Effect.flip);
+      }).pipe(Effect.provide(layer));
+
+      expect(err.code).toBe("recycle_bin_unavailable");
+      expect(checkedRoots).toEqual(["C:\\MountedUsb\\"]);
+      expect(shCalls).toBe(0);
     }),
   );
 });
@@ -633,5 +674,52 @@ describe("McpFilesTrashToolkit", () => {
           }),
         ).pipe(Effect.provide(harness.fullLayer));
       }),
+  );
+
+  it.effect("hands resolved real paths to the native drive check", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        realPathMap: { [`${WORKSPACE_ROOT}\\tmp.txt`]: `${WORKSPACE_ROOT}\\real\\tmp.txt` },
+      });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const server = yield* McpServer.McpServer;
+          const res = yield* server
+            .callTool({ name: "files_trash", arguments: { paths: [`${WORKSPACE_ROOT}\\tmp.txt`] } })
+            .pipe(
+              Effect.provideService(McpInvocationContext.McpInvocationContext, invocation()),
+              Effect.provideService(McpSchema.McpServerClient, client),
+            );
+
+          expect(res.isError, textOf(res)).toBe(false);
+          expect(yield* Ref.get(harness.driveCheckCalls)).toEqual([
+            [`${WORKSPACE_ROOT}\\real\\tmp.txt`],
+          ]);
+        }),
+      ).pipe(Effect.provide(harness.fullLayer));
+    }),
+  );
+
+  it.effect("does not trash inside-workspace paths when the audit write fails", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ auditFails: true });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const server = yield* McpServer.McpServer;
+          const res = yield* server
+            .callTool({ name: "files_trash", arguments: { paths: [`${WORKSPACE_ROOT}\\tmp.txt`] } })
+            .pipe(
+              Effect.provideService(McpInvocationContext.McpInvocationContext, invocation()),
+              Effect.provideService(McpSchema.McpServerClient, client),
+            );
+
+          expect(res.isError).toBe(true);
+          expect(textOf(res)).toContain("audit store unavailable");
+          expect(yield* Ref.get(harness.trashedCalls)).toEqual([]);
+        }),
+      ).pipe(Effect.provide(harness.fullLayer));
+    }),
   );
 });
