@@ -104,6 +104,7 @@ function makeHarness(options?: {
   }>;
   readonly includeToolSearch?: boolean;
   readonly disableDesktopDuringAuthorize?: boolean;
+  readonly endRunDuringAuthorize?: boolean;
   readonly forceStopGate?: Effect.Effect<void>;
   readonly threadRecordsGate?: Effect.Effect<void>;
 }) {
@@ -240,6 +241,11 @@ function makeHarness(options?: {
           yield* Ref.update(events, (list) => [...list, `authorize:${input.tool}`]);
           yield* Ref.update(authorizedInputs, (list) => [...list, input]);
           if (options?.disableDesktopDuringAuthorize) yield* Ref.set(desktopEnabled, false);
+          if (options?.endRunDuringAuthorize) {
+            yield* Ref.update(runsRef, (runs) =>
+              runs.map((run) => ({ ...run, status: "completed" as const })),
+            );
+          }
           return options?.allowAuthorize
             ? options.allowAuthorize(input)
             : { allowed: true, reason: "Allowed in test." };
@@ -610,6 +616,51 @@ describe("McpDesktopToolkit", () => {
               floorRule: "capability_denied",
             }),
           ]);
+        }),
+      ).pipe(Effect.provide(harness.fullLayer));
+    }),
+  );
+
+  it.effect("does not execute an approved action once its run has ended", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ endRunDuringAuthorize: true });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const actions = yield* DesktopActions.DesktopActions;
+          const error = yield* actions
+            .run(invocation(), "Click", { loc: [100, 200] })
+            .pipe(Effect.flip);
+          expect(error.code).toBe("parent_not_active");
+          expect(yield* Ref.get(harness.authorizedInputs)).toHaveLength(1);
+          expect(yield* Ref.get(harness.runtimeCalls)).toEqual([]);
+        }),
+      ).pipe(Effect.provide(harness.fullLayer));
+    }),
+  );
+
+  it.effect("a global stop also blocks a run that had not yet used the desktop", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        activeRuns: [
+          {
+            id: RUN_ID,
+            status: "running",
+            rootNodeId: NODE_ID,
+            providerInstanceId: PROVIDER_ID,
+            startedAt: DateTime.makeUnsafe(0),
+          },
+        ],
+      });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const actions = yield* DesktopActions.DesktopActions;
+          yield* actions.stopAll();
+          const error = yield* actions
+            .run(invocation(), "Click", { loc: [100, 200] })
+            .pipe(Effect.flip);
+          expect(error.code).toBe("stopped");
+          expect(yield* Ref.get(harness.authorizedInputs)).toEqual([]);
+          expect(yield* Ref.get(harness.runtimeCalls)).toEqual([]);
         }),
       ).pipe(Effect.provide(harness.fullLayer));
     }),
