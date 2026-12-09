@@ -105,6 +105,7 @@ const client = McpSchema.McpServerClient.of({
   getClient: Effect.die("unused"),
 });
 const previewGateCalls: Array<string> = [];
+const previewGatePages: Array<PreviewCheckpoint.PreviewGatedPage | undefined> = [];
 let declinePreviewGate = false;
 const layerTest = McpHttpServer.layerPreviewToolkit.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -112,6 +113,7 @@ const layerTest = McpHttpServer.layerPreviewToolkit.pipe(
     Layer.succeed(PreviewCheckpoint.PreviewCheckpoint, {
       gate: (_scope, input) => {
         previewGateCalls.push(input.tool);
+        previewGatePages.push(input.page);
         return declinePreviewGate
           ? Effect.fail(
               new PreviewCheckpoint.PreviewCheckpointError({
@@ -119,7 +121,7 @@ const layerTest = McpHttpServer.layerPreviewToolkit.pipe(
                 reason: "Declined by user.",
               }),
             )
-          : Effect.void;
+          : Effect.undefined;
       },
     }),
   ),
@@ -409,6 +411,23 @@ it.effect("saves the uncapped screenshot while the agent sees the capped one", (
         mimeType: "image/png",
         data: new Uint8Array(Buffer.from(capped, "base64")),
       });
+    }),
+  ).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("re-checks the page a snapshot actually captured", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* serveSnapshots("mcp-gate-recheck-client", snapshotResult);
+      previewGateCalls.length = 0;
+      previewGatePages.length = 0;
+      const snapshot = yield* callTool("preview_snapshot", { tabId: alternateTabId });
+      expect(snapshot.isError).toBe(false);
+      expect(previewGateCalls).toEqual(["preview_snapshot", "preview_snapshot"]);
+      expect(previewGatePages).toEqual([
+        undefined,
+        { url: snapshotResult.url, title: snapshotResult.title },
+      ]);
     }),
   ).pipe(Effect.provide(layerTest)),
 );
