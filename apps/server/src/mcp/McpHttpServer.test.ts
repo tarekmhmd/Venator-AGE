@@ -413,7 +413,7 @@ it.effect("saves the uncapped screenshot while the agent sees the capped one", (
   ).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("gates only image snapshots and tells the agent why one was declined", () =>
+it.effect("gates every snapshot and tells the agent why one was declined", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const inputs = yield* serveSnapshots("mcp-gate-client", snapshotResult);
@@ -425,9 +425,12 @@ it.effect("gates only image snapshots and tells the agent why one was declined",
         includeImage: true,
       });
       declinePreviewGate = false;
-      expect(textOnly.isError).toBe(false);
-      expect(previewGateCalls).toEqual(["preview_snapshot"]);
-      expect(inputs).toHaveLength(1);
+      expect(textOnly.isError).toBe(true);
+      expect(textOnly.content).toEqual([
+        { type: "text", text: "Preview snapshot failed: Declined by user." },
+      ]);
+      expect(previewGateCalls).toEqual(["preview_snapshot", "preview_snapshot"]);
+      expect(inputs).toHaveLength(0);
       expect(image.isError).toBe(true);
       expect(image.content).toEqual([
         { type: "text", text: "Preview snapshot failed: Declined by user." },
