@@ -15,6 +15,7 @@ import {
 } from "./AcpAdapterV2.testkit.ts";
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeHttp from "node:http";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -5702,6 +5703,17 @@ describe("AcpAdapterV2", () => {
         terminalOutput.output,
         "thread-acp-native-fork-target\nBearer target-thread-token",
       );
+
+      // Full access still never runs a delete outside the thread's folders unasked.
+      const outsideTarget = NodePath.join(
+        NodeOS.tmpdir(),
+        "t3-acp-delete-guard-outside-never-created",
+      );
+      const guardedTerminal = yield* createTerminal(
+        { sessionId: "mock-session-1-fork", command: "rm", args: ["-rf", outsideTarget] },
+        { requestId: "test-guarded-terminal-create", method: "terminal/create" },
+      ).pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(guardedTerminal));
     }).pipe(Effect.provide(layerTest)),
   );
 
