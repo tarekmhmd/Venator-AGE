@@ -32,6 +32,7 @@ const scope: McpInvocationContext.McpThreadInvocationScope = {
 
 interface HarnessOptions {
   readonly url?: string | null;
+  readonly title?: string;
   readonly statusFails?: boolean;
   readonly userSites?: ReadonlyArray<string>;
   readonly consent?: boolean;
@@ -51,6 +52,7 @@ const runGate = (input: PreviewCheckpoint.PreviewGateInput, options: HarnessOpti
                 ? Effect.fail({ _tag: "PreviewAutomationTimeoutError" } as never)
                 : Effect.succeed({
                     url: options.url === undefined ? "http://localhost:5173/" : options.url,
+                    title: options.title ?? null,
                   } as never),
           }),
           Layer.mock(VanatorStore.VanatorStore)({
@@ -181,6 +183,20 @@ describe("PreviewCheckpoint.gate", () => {
         target: { processName: "mail.google.com" },
         forceAsk: { floorRule: "sensitive_origin" },
       });
+    }),
+  );
+
+  it.effect("asks before acting on T3 Code's own web UI, on any origin", () =>
+    Effect.gen(function* () {
+      for (const page of [
+        { url: "http://127.0.0.1:3773/", title: "Project / Thread - T3 Code" },
+        { url: "https://app.t3.codes/" },
+      ]) {
+        const { result, asked } = yield* runGate({ tool: "preview_act", action: "click" }, page);
+        expect(result._tag).toBe("Success");
+        expect(asked).toHaveLength(1);
+        expect(asked[0]).toMatchObject({ forceAsk: { floorRule: "sensitive_origin" } });
+      }
     }),
   );
 
