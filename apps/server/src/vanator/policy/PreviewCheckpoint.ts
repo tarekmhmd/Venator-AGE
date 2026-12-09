@@ -8,7 +8,7 @@ import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../../mcp/PreviewAutomationBroker.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import * as PolicyCheckpoint from "./PolicyCheckpoint.ts";
-import { matchSensitiveOrigin } from "./sensitiveOrigins.ts";
+import { matchSensitiveOrigin, type SensitiveOriginMatch } from "./sensitiveOrigins.ts";
 import * as VanatorStore from "./VanatorStore.ts";
 
 const STATUS_TIMEOUT_MS = 3_000;
@@ -60,6 +60,26 @@ export class PreviewCheckpoint extends Context.Service<
   }
 >()("t3/vanator/policy/PreviewCheckpoint") {}
 
+// T3 Code's own web UI names itself in browser tab titles; acting on it could answer the
+// agent's own approval cards with a session signed in inside the preview profile.
+const HOST_APP_TITLE_RE = /\bT3 Code\b/i;
+const HOST_APP_DOMAIN = "t3.codes";
+
+function matchHostAppPage(page: PreviewAutomationStatus): SensitiveOriginMatch | undefined {
+  let host: string | undefined;
+  try {
+    host = page.url === null ? undefined : new URL(page.url).hostname.toLowerCase();
+  } catch {
+    host = undefined;
+  }
+  const onHostDomain =
+    host !== undefined && (host === HOST_APP_DOMAIN || host.endsWith(`.${HOST_APP_DOMAIN}`));
+  if (!onHostDomain && !(page.title != null && HOST_APP_TITLE_RE.test(page.title))) {
+    return undefined;
+  }
+  return { host: host ?? "T3 Code", matched: "T3 Code", source: "built-in" };
+}
+
 const make = Effect.gen(function* () {
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const store = yield* VanatorStore.VanatorStore;
@@ -95,7 +115,8 @@ const make = Effect.gen(function* () {
             new PreviewCheckpointError({ code: "checkpoint_failed", reason: error.message }),
         ),
       );
-      const match = matchSensitiveOrigin(page.url, policy.sensitiveOrigins);
+      const match =
+        matchHostAppPage(page) ?? matchSensitiveOrigin(page.url, policy.sensitiveOrigins);
       if (match === undefined) return;
 
       if (capture) {
