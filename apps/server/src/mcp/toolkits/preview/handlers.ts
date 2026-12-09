@@ -244,11 +244,10 @@ const handlers = {
         ...(captures ? {} : { pixelsRequired: false }),
       },
     );
-    return captures
-      ? gate({ tool: "preview_snapshot", tabId: operationInput.tabId }).pipe(
-          Effect.andThen(snapshot),
-        )
-      : snapshot;
+    // Text snapshots carry page text and the accessibility tree, so they are gated too.
+    return gate({ tool: "preview_snapshot", tabId: operationInput.tabId }).pipe(
+      Effect.andThen(snapshot),
+    );
   }),
   preview_act: McpToolAccess.actsAsCaller(({ action, ...input }) =>
     // The flat schema offers modifiers to every action; decoding would silently drop them.
@@ -303,6 +302,8 @@ const handlers = {
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview");
       const { tabId, ...operationInput } = input;
+      // The tab may have moved to a sensitive site since the recording started.
+      yield* gate({ tool: "preview_recording_stop", tabId });
       const response = yield* invoke<unknown>(
         "recordingStop",
         { ...operationInput, transferToEnvironment: true },
