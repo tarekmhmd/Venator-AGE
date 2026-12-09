@@ -13,10 +13,17 @@ const FOF_SILENT = 0x0004;
 const FOF_NOCONFIRMATION = 0x0010;
 const FOF_ALLOWUNDO = 0x0040;
 const FOF_NOERRORUI = 0x0400;
+// FOF_WANTNUKEWARNING (0x4000) is omitted: it overrides FOF_NOCONFIRMATION by showing a modal
+// dialog rather than failing silently, which would block this server process.
 const RECYCLE_BIN_FLAGS = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+
+/** Kernel32 `GetDriveTypeW` fixed local disk return value (`<fileapi.h>`). */
+const DRIVE_FIXED = 3;
+const WIN32_DRIVE_ROOT_RE = /^(?:\\\\\?\\)?([a-zA-Z]):[/\\]/;
 
 export const NativeTrasherErrorCode = Schema.Literals([
   "unsupported_platform",
+  "recycle_bin_unavailable",
   "trash_failed",
   "aborted",
 ]);
@@ -36,11 +43,18 @@ export class NativeTrasherError extends Schema.TaggedError<NativeTrasherError>()
   }
 }
 
+export interface NativeTrashOptions {
+  readonly driveCheckPaths?: ReadonlyArray<string>;
+}
+
 export class NativeTrasher extends Context.Service<
   NativeTrasher,
   {
     /** Moves validated absolute paths to the OS Recycle Bin. */
-    readonly trash: (paths: ReadonlyArray<string>) => Effect.Effect<void, NativeTrasherError>;
+    readonly trash: (
+      paths: ReadonlyArray<string>,
+      options?: NativeTrashOptions,
+    ) => Effect.Effect<void, NativeTrasherError>;
   }
 >()("t3/vanator/files/NativeTrasher") {}
 
@@ -74,6 +88,17 @@ interface ShFileOpStruct {
 }
 
 type ShFileOperationFn = (op: ShFileOpStruct) => number;
+type GetDriveTypeFn = (rootPath: string) => number;
+
+export interface NativeTrasherBindings {
+  readonly shFileOperationW?: ShFileOperationFn;
+  readonly getDriveTypeW?: GetDriveTypeFn;
+}
+
+function extractDriveRoot(target: string): string | null {
+  const match = WIN32_DRIVE_ROOT_RE.exec(target);
+  return match?.[1] === undefined ? null : `${match[1].toUpperCase()}:\\`;
+}
 
 /**
  * Binds `shell32.dll!SHFileOperationW` through koffi.
@@ -98,23 +123,44 @@ function bindShFileOperationW(koffi: typeof Koffi, arch: NodeJS.Architecture): S
   return (op) => shFileOperationW(op) as number;
 }
 
+function bindGetDriveTypeW(koffi: typeof Koffi): GetDriveTypeFn {
+  const kernel32 = koffi.load("kernel32.dll");
+  const getDriveTypeW = kernel32.func("GetDriveTypeW", "uint32_t", ["str16"]);
+  return (rootPath) => getDriveTypeW(rootPath) as number;
+}
+
 const require = NodeModule.createRequire(import.meta.url);
 
-const make = Effect.gen(function* () {
+const make = Effect.fn("NativeTrasher.make")(function* (bindings?: NativeTrasherBindings) {
   const platform = yield* HostProcess.Platform;
   const arch = yield* HostProcess.Architecture;
-  let cachedOp: ShFileOperationFn | undefined;
+  let cachedKoffi: typeof Koffi | undefined;
+  let cachedOp: ShFileOperationFn | undefined = bindings?.shFileOperationW;
+  let cachedGetDriveType: GetDriveTypeFn | undefined = bindings?.getDriveTypeW;
+
+  const loadKoffi = (): typeof Koffi => {
+    if (cachedKoffi === undefined) {
+      cachedKoffi = require("koffi") as typeof Koffi;
+    }
+    return cachedKoffi;
+  };
 
   const loadOp = (): ShFileOperationFn => {
     if (cachedOp === undefined) {
-      const koffi = require("koffi") as typeof Koffi;
-      cachedOp = bindShFileOperationW(koffi, arch);
+      cachedOp = bindShFileOperationW(loadKoffi(), arch);
     }
     return cachedOp;
   };
 
+  const loadGetDriveType = (): GetDriveTypeFn => {
+    if (cachedGetDriveType === undefined) {
+      cachedGetDriveType = bindGetDriveTypeW(loadKoffi());
+    }
+    return cachedGetDriveType;
+  };
+
   const trash: NativeTrasher["Service"]["trash"] = Effect.fn("NativeTrasher.trash")(
-    function* (paths) {
+    function* (paths, options) {
       if (platform !== "win32") {
         return yield* new NativeTrasherError({
           code: "unsupported_platform",
@@ -136,6 +182,39 @@ const make = Effect.gen(function* () {
             cause,
           }),
       });
+
+      const pathsToVerify =
+        options?.driveCheckPaths === undefined ? paths : [...paths, ...options.driveCheckPaths];
+      const checkedDrives = new Set<string>();
+      for (const entry of pathsToVerify) {
+        const driveRoot = extractDriveRoot(entry);
+        if (driveRoot === null) {
+          return yield* new NativeTrasherError({
+            code: "recycle_bin_unavailable",
+            reason: `Recycle Bin is not available for path "${entry}" (drive is not a fixed local disk); nothing was deleted.`,
+          });
+        }
+        if (checkedDrives.has(driveRoot)) continue;
+        const driveType = yield* Effect.try({
+          try: () => loadGetDriveType()(driveRoot),
+          catch: (cause) =>
+            new NativeTrasherError({
+              code: "recycle_bin_unavailable",
+              reason:
+                cause instanceof Error
+                  ? `Could not verify Recycle Bin availability on drive "${driveRoot}": ${cause.message}; nothing was deleted.`
+                  : `Could not verify Recycle Bin availability on drive "${driveRoot}"; nothing was deleted.`,
+              cause,
+            }),
+        });
+        if (driveType !== DRIVE_FIXED) {
+          return yield* new NativeTrasherError({
+            code: "recycle_bin_unavailable",
+            reason: `Recycle Bin is not available on drive "${driveRoot}" (drive type ${driveType} is not a fixed local disk); nothing was deleted.`,
+          });
+        }
+        checkedDrives.add(driveRoot);
+      }
 
       const op: ShFileOpStruct = {
         hwnd: null,
@@ -181,4 +260,7 @@ const make = Effect.gen(function* () {
   return NativeTrasher.of({ trash });
 });
 
-export const layer = Layer.effect(NativeTrasher, make);
+export const layerWith = (bindings: NativeTrasherBindings) =>
+  Layer.effect(NativeTrasher, make(bindings));
+
+export const layer = Layer.effect(NativeTrasher, make());
