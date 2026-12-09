@@ -158,6 +158,7 @@ describe("PreviewCheckpoint.gate", () => {
         "preview_dialog",
         "preview_snapshot",
         "preview_recording_start",
+        "preview_recording_stop",
       ] as const) {
         const { result, asked } = yield* runGate({ tool });
         expect(result._tag).toBe("Success");
@@ -232,6 +233,12 @@ describe("PreviewCheckpoint.gate", () => {
       );
       expect(withoutConsent.result._tag).toBe("Success");
       expect(withoutConsent.asked[0]?.forceAsk?.floorRule).toBe("sensitive_origin_capture");
+
+      const stopWithoutConsent = yield* runGate(
+        { tool: "preview_recording_stop" },
+        { url: "https://mail.google.com/" },
+      );
+      expect(stopWithoutConsent.asked[0]?.forceAsk?.floorRule).toBe("sensitive_origin_capture");
     }),
   );
 
