@@ -59,7 +59,7 @@ const withPreviewScope = flow(
                   reason: "Declined by user.",
                 }),
               )
-            : Effect.void;
+            : Effect.undefined;
         },
       }),
     ).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
