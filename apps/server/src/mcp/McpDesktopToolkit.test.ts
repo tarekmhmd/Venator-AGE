@@ -884,6 +884,18 @@ describe("McpDesktopToolkit", () => {
             expect(yield* actions.stopAll()).toEqual({ stoppedThreads: 0 });
             expect(yield* Ref.get(harness.interruptedThreads)).toHaveLength(1);
 
+            // A run with no start time cannot show it began after the stop, so it stays stopped.
+            yield* Ref.set(harness.runsRef, [
+              {
+                id: RunId.make("run-desktop-undated"),
+                status: "running",
+                rootNodeId: NODE_ID,
+                providerInstanceId: PROVIDER_ID,
+              },
+            ]);
+            const undated = yield* call("desktop_click", { loc: [10, 20] });
+            expect(undated.isError).toBe(true);
+
             // A new run (next user turn) is not stopped.
             yield* Ref.set(harness.runsRef, [
               {
@@ -891,6 +903,7 @@ describe("McpDesktopToolkit", () => {
                 status: "running",
                 rootNodeId: NODE_ID,
                 providerInstanceId: PROVIDER_ID,
+                startedAt: DateTime.makeUnsafe(1_000),
               },
             ]);
             const resumed = yield* call("desktop_click", { loc: [10, 20] });
