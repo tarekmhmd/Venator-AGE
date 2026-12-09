@@ -119,7 +119,7 @@ const gate = Effect.fn("PreviewToolkit.gate")(function* (
 ) {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview");
   const checkpoint = yield* PreviewCheckpoint.PreviewCheckpoint;
-  yield* checkpoint.gate(scope, input);
+  return yield* checkpoint.gate(scope, input);
 });
 
 const decodeActInput = Record.map(PreviewAutomationActInputs, (schema) =>
@@ -244,9 +244,21 @@ const handlers = {
         ...(captures ? {} : { pixelsRequired: false }),
       },
     );
-    // Text snapshots carry page text and the accessibility tree, so they are gated too.
+    // Text snapshots carry page text and the accessibility tree, so they are gated too. The page
+    // can navigate between the gate and the capture, so the captured page is checked again.
     return gate({ tool: "preview_snapshot", tabId: operationInput.tabId }).pipe(
-      Effect.andThen(snapshot),
+      Effect.flatMap((clearedSite) =>
+        snapshot.pipe(
+          Effect.tap((captured) =>
+            gate({
+              tool: "preview_snapshot",
+              tabId: operationInput.tabId,
+              page: { url: captured.url, title: captured.title },
+              clearedSite,
+            }),
+          ),
+        ),
+      ),
     );
   }),
   preview_act: McpToolAccess.actsAsCaller(({ action, ...input }) =>
