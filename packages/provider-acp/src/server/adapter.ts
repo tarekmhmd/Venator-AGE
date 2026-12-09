@@ -8992,19 +8992,21 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           clientPolicyContext.pipe(
             Effect.flatMap(({ policy, turnKey }) => {
               const policyDisposition = acpClientExecuteDisposition(policy);
-              // An unasked delete outside the thread's folders must go through a permission card.
-              const disposition =
-                policyDisposition === "allow" &&
+              // A delete outside the thread's folders is never run unasked, not even under an
+              // execute grant the user gave earlier in the turn or session.
+              const guardedDelete =
+                policyDisposition !== "deny" &&
                 acpCommandIsGuardedDelete(
                   policy,
                   { command: acpTerminalCommand(request), cwd: request.cwd },
                   hostPlatform,
-                )
-                  ? "ask"
-                  : policyDisposition;
+                );
+              const disposition = guardedDelete ? "ask" : policyDisposition;
               if (
                 disposition === "allow" ||
-                (disposition === "ask" && clientPolicyGrants.allowsExecute(turnKey))
+                (disposition === "ask" &&
+                  !guardedDelete &&
+                  clientPolicyGrants.allowsExecute(turnKey))
               ) {
                 return Effect.void;
               }
