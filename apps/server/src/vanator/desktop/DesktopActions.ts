@@ -857,215 +857,274 @@ const make = Effect.gen(function* () {
     }
   });
 
+  // Refusals before the checkpoint never reach authorize(), so they are audited here.
+  const auditPreCheckpointRefusal = (
+    rawScope: McpInvocationContext.McpInvocationScope,
+    tool: DesktopWindowsMcpTool,
+    rawArgs: Record<string, unknown>,
+    error: DesktopToolError,
+  ) => {
+    const thread = rawScope.thread;
+    if (thread === undefined) return Effect.void;
+    const args = stripInternalArgs(rawArgs);
+    return store
+      .appendAction({
+        threadId: thread.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        tool,
+        mode: nonEmptyString(args.mode) ?? null,
+        riskClass: decide({
+          tool,
+          args,
+          level: "read",
+          allowlist: [],
+          sensitiveApps: [],
+          screenshotConsent: false,
+        }).class,
+        args,
+        targetProcess: null,
+        decision: "refuse",
+        floorRule: error.code,
+        approver: "policy",
+        outcome: "refused",
+      })
+      .pipe(
+        Effect.asVoid,
+        Effect.catch((auditError) =>
+          Effect.logWarning("Could not audit desktop refusal before the checkpoint", {
+            code: error.code,
+            error: auditError.message,
+          }),
+        ),
+      );
+  };
+
   const run: DesktopActions["Service"]["run"] = Effect.fn("DesktopActions.run")(
     function* (rawScope, tool, rawArgs) {
-      // A call already under way when a global stop lands must not act after it.
-      const entryStopEpoch = yield* Effect.sync(() => stopEpoch);
-      // 1. Require desktop capability and an active run owned by the caller's provider instance.
-      const scope = yield* requireDesktopCapability(rawScope);
-      yield* requireDesktopEnabled;
-      const threadId = scope.thread.threadId;
-      const parent = yield* threadManagement.getThreadRecords(threadId, ["runs"]).pipe(
-        Effect.mapError(
-          () =>
-            new DesktopToolError({
-              code: "parent_not_active",
-              reason: "Could not read the active run for this thread.",
-            }),
+      const progress = { checkpointed: false };
+      return yield* runChecked(rawScope, tool, rawArgs, progress).pipe(
+        Effect.tapError((error) =>
+          progress.checkpointed
+            ? Effect.void
+            : auditPreCheckpointRefusal(rawScope, tool, rawArgs, error),
         ),
       );
-      const activeRun = ThreadManagementService.latestActiveRun(parent);
-      if (
-        activeRun === undefined ||
-        activeRun.rootNodeId === null ||
-        activeRun.providerInstanceId !== scope.thread.providerInstanceId
-      ) {
-        return yield* new DesktopToolError({
-          code: "parent_not_active",
-          reason: "Desktop actions require an active run owned by this MCP provider session.",
-        });
-      }
-      const rootNodeId = activeRun.rootNodeId;
-
-      const runKey = runKeyOf(threadId, activeRun.id);
-      // One synchronous step, so stopAll either sees this run or this run sees the stop.
-      const signals = yield* Effect.sync(() => {
-        if (stopEpoch !== entryStopEpoch) {
-          // Only the run the stop cut into stays stopped; one that started after it resumes.
-          if (
-            activeRun.startedAt != null &&
-            DateTime.toEpochMillis(activeRun.startedAt) <= lastGlobalStopAt
-          ) {
-            addBoundedSet(stoppedRuns, runKey);
-          }
-          return undefined;
-        }
-        if (stoppedRuns.has(runKey)) return undefined;
-        activeDesktopRuns.set(threadId, activeRun.id);
-        return { globalSignal: globalStopSignal, threadSignal: threadStopSignalOf(threadId) };
-      });
-      if (signals === undefined) {
-        return yield* new DesktopToolError({ code: "stopped", reason: STOPPED_TOOL_REASON });
-      }
-      const { globalSignal, threadSignal } = signals;
-
-      const isObserve = OBSERVE_TOOLS.has(tool);
-      const recordFailure = (error: DesktopToolError) => {
-        if (
-          !isObserve &&
-          !stoppedRuns.has(runKey) &&
-          (error.code === "runtime_failed" || error.code === "target_changed")
-        ) {
-          setBoundedMap(failureStreaks, runKey, (failureStreaks.get(runKey) ?? 0) + 1);
-        }
-      };
-
-      const body = Effect.gen(function* () {
-        // 2. Start Windows-MCP runtime (idempotent).
-        yield* runtime.start.pipe(
-          Effect.mapError(
-            (error) => new DesktopToolError({ code: "runtime_failed", reason: error.detail }),
-          ),
-        );
-
-        // 3. Resolve real target and rewrite args (approved args === executed args).
-        const resolved = yield* resolveCall(tool, rawArgs);
-
-        // 4. Policy checkpoint (outside execution lock so approval waits never block other calls).
-        const streak = isObserve ? 0 : (failureStreaks.get(runKey) ?? 0);
-        const forceAsk =
-          !isObserve && streak >= REPEATED_FAILURE_THRESHOLD
-            ? {
-                floorRule: REPEATED_FAILURE_FLOOR_RULE,
-                reason: REPEATED_FAILURE_REASON,
-              }
-            : undefined;
-        const auth = yield* checkpoint
-          .authorize({
-            threadId,
-            runId: activeRun.id,
-            nodeId: rootNodeId,
-            providerInstanceId: scope.thread.providerInstanceId,
-            tool,
-            args: resolved.rewrittenArgs,
-            ...(resolved.target === undefined ? {} : { target: resolved.target }),
-            ...(resolved.launchIdentity === undefined
-              ? {}
-              : { launchIdentity: resolved.launchIdentity }),
-            ...(forceAsk === undefined ? {} : { forceAsk }),
-          })
-          .pipe(
-            Effect.mapError(
-              (error) => new DesktopToolError({ code: "checkpoint_failed", reason: error.message }),
-            ),
-          );
-
-        // 5. Declined or refused: nothing executes.
-        if (!auth.allowed) {
-          return yield* new DesktopToolError({
-            code: "policy_denied",
-            reason: auth.reason,
-          });
-        }
-        if (forceAsk !== undefined) {
-          failureStreaks.delete(runKey);
-        }
-
-        // 6. Execute under the per-environment execution lock after re-verifying target identity.
-        const content = yield* executionLock.withPermits(1)(
-          Effect.gen(function* () {
-            yield* requireNotStopped(runKey);
-            const unchanged = yield* verifyTargetUnchanged(resolved.verify);
-            if (!unchanged) {
-              const riskClass = decide({
-                tool,
-                args: resolved.rewrittenArgs,
-                ...(resolved.target === undefined ? {} : { target: resolved.target }),
-                level: "read",
-                allowlist: [],
-                sensitiveApps: [],
-                screenshotConsent: false,
-              }).class;
-              const rawTargetProcess = nonEmptyString(resolved.target?.processName);
-              yield* store
-                .appendAction({
-                  threadId,
-                  providerInstanceId: scope.thread.providerInstanceId,
-                  tool,
-                  mode: nonEmptyString(resolved.rewrittenArgs.mode) ?? null,
-                  riskClass,
-                  args: resolved.rewrittenArgs,
-                  targetProcess:
-                    rawTargetProcess === undefined ? null : normalizeProcessName(rawTargetProcess),
-                  decision: "refuse",
-                  floorRule: "target_changed",
-                  approver: "policy",
-                  outcome: "refused",
-                })
-                .pipe(
-                  Effect.catch((error) =>
-                    Effect.logWarning("Could not audit target_changed desktop refusal", {
-                      error: error.message,
-                    }),
-                  ),
-                );
-              return yield* new DesktopToolError({
-                code: "target_changed",
-                reason:
-                  "The desktop target changed after authorization and before execution. Take a fresh desktop_snapshot and retry.",
-              });
-            }
-
-            yield* requireDesktopEnabled;
-            yield* requireNotStopped(runKey);
-            const result = yield* runtime
-              .callTool({ name: tool, arguments: resolved.rewrittenArgs })
-              .pipe(
-                Effect.mapError(
-                  (error) => new DesktopToolError({ code: "runtime_failed", reason: error.detail }),
-                ),
-              );
-
-            // 7. Return text and image content without logging raw args or typed text.
-            const extracted = extractCallToolContent(result);
-            if (result.isError === true) {
-              return yield* new DesktopToolError({
-                code: "runtime_failed",
-                reason: extracted.text.trim() || `Desktop tool "${tool}" returned an error.`,
-              });
-            }
-            if (isObserve) {
-              return extracted;
-            }
-            const afterLine = yield* readPostActionForeground;
-            if (afterLine === undefined) {
-              return extracted;
-            }
-            return {
-              ...extracted,
-              text: extracted.text.length > 0 ? `${extracted.text}\n${afterLine}` : afterLine,
-            };
-          }),
-        );
-
-        if (!isObserve) {
-          failureStreaks.delete(runKey);
-        }
-        return content;
-      }).pipe(Effect.tapError((error) => Effect.sync(() => recordFailure(error))));
-
-      const stopTrigger = Effect.raceFirst(
-        Deferred.await(globalSignal),
-        Deferred.await(threadSignal),
-      ).pipe(
-        Effect.andThen(
-          Effect.fail(new DesktopToolError({ code: "stopped", reason: STOPPED_TOOL_REASON })),
-        ),
-      );
-
-      return yield* Effect.raceFirst(body, stopTrigger);
     },
   );
+
+  const runChecked = Effect.fn("DesktopActions.runChecked")(function* (
+    rawScope: McpInvocationContext.McpInvocationScope,
+    tool: DesktopWindowsMcpTool,
+    rawArgs: Record<string, unknown>,
+    progress: { checkpointed: boolean },
+  ) {
+    // A call already under way when a global stop lands must not act after it.
+    const entryStopEpoch = yield* Effect.sync(() => stopEpoch);
+    // 1. Require desktop capability and an active run owned by the caller's provider instance.
+    const scope = yield* requireDesktopCapability(rawScope);
+    yield* requireDesktopEnabled;
+    const threadId = scope.thread.threadId;
+    const parent = yield* threadManagement.getThreadRecords(threadId, ["runs"]).pipe(
+      Effect.mapError(
+        () =>
+          new DesktopToolError({
+            code: "parent_not_active",
+            reason: "Could not read the active run for this thread.",
+          }),
+      ),
+    );
+    const activeRun = ThreadManagementService.latestActiveRun(parent);
+    if (
+      activeRun === undefined ||
+      activeRun.rootNodeId === null ||
+      activeRun.providerInstanceId !== scope.thread.providerInstanceId
+    ) {
+      return yield* new DesktopToolError({
+        code: "parent_not_active",
+        reason: "Desktop actions require an active run owned by this MCP provider session.",
+      });
+    }
+    const rootNodeId = activeRun.rootNodeId;
+
+    const runKey = runKeyOf(threadId, activeRun.id);
+    // One synchronous step, so stopAll either sees this run or this run sees the stop.
+    const signals = yield* Effect.sync(() => {
+      if (stopEpoch !== entryStopEpoch) {
+        // Only the run the stop cut into stays stopped; one that started after it resumes.
+        if (
+          activeRun.startedAt != null &&
+          DateTime.toEpochMillis(activeRun.startedAt) <= lastGlobalStopAt
+        ) {
+          addBoundedSet(stoppedRuns, runKey);
+        }
+        return undefined;
+      }
+      if (stoppedRuns.has(runKey)) return undefined;
+      activeDesktopRuns.set(threadId, activeRun.id);
+      return { globalSignal: globalStopSignal, threadSignal: threadStopSignalOf(threadId) };
+    });
+    if (signals === undefined) {
+      return yield* new DesktopToolError({ code: "stopped", reason: STOPPED_TOOL_REASON });
+    }
+    const { globalSignal, threadSignal } = signals;
+
+    const isObserve = OBSERVE_TOOLS.has(tool);
+    const recordFailure = (error: DesktopToolError) => {
+      if (
+        !isObserve &&
+        !stoppedRuns.has(runKey) &&
+        (error.code === "runtime_failed" || error.code === "target_changed")
+      ) {
+        setBoundedMap(failureStreaks, runKey, (failureStreaks.get(runKey) ?? 0) + 1);
+      }
+    };
+
+    const body = Effect.gen(function* () {
+      // 2. Start Windows-MCP runtime (idempotent).
+      yield* runtime.start.pipe(
+        Effect.mapError(
+          (error) => new DesktopToolError({ code: "runtime_failed", reason: error.detail }),
+        ),
+      );
+
+      // 3. Resolve real target and rewrite args (approved args === executed args).
+      const resolved = yield* resolveCall(tool, rawArgs);
+
+      // 4. Policy checkpoint (outside execution lock so approval waits never block other calls).
+      const streak = isObserve ? 0 : (failureStreaks.get(runKey) ?? 0);
+      const forceAsk =
+        !isObserve && streak >= REPEATED_FAILURE_THRESHOLD
+          ? {
+              floorRule: REPEATED_FAILURE_FLOOR_RULE,
+              reason: REPEATED_FAILURE_REASON,
+            }
+          : undefined;
+      const auth = yield* checkpoint
+        .authorize({
+          threadId,
+          runId: activeRun.id,
+          nodeId: rootNodeId,
+          providerInstanceId: scope.thread.providerInstanceId,
+          tool,
+          args: resolved.rewrittenArgs,
+          ...(resolved.target === undefined ? {} : { target: resolved.target }),
+          ...(resolved.launchIdentity === undefined
+            ? {}
+            : { launchIdentity: resolved.launchIdentity }),
+          ...(forceAsk === undefined ? {} : { forceAsk }),
+        })
+        .pipe(
+          Effect.mapError(
+            (error) => new DesktopToolError({ code: "checkpoint_failed", reason: error.message }),
+          ),
+        );
+      progress.checkpointed = true;
+
+      // 5. Declined or refused: nothing executes.
+      if (!auth.allowed) {
+        return yield* new DesktopToolError({
+          code: "policy_denied",
+          reason: auth.reason,
+        });
+      }
+      if (forceAsk !== undefined) {
+        failureStreaks.delete(runKey);
+      }
+
+      // 6. Execute under the per-environment execution lock after re-verifying target identity.
+      const content = yield* executionLock.withPermits(1)(
+        Effect.gen(function* () {
+          yield* requireNotStopped(runKey);
+          const unchanged = yield* verifyTargetUnchanged(resolved.verify);
+          if (!unchanged) {
+            const riskClass = decide({
+              tool,
+              args: resolved.rewrittenArgs,
+              ...(resolved.target === undefined ? {} : { target: resolved.target }),
+              level: "read",
+              allowlist: [],
+              sensitiveApps: [],
+              screenshotConsent: false,
+            }).class;
+            const rawTargetProcess = nonEmptyString(resolved.target?.processName);
+            yield* store
+              .appendAction({
+                threadId,
+                providerInstanceId: scope.thread.providerInstanceId,
+                tool,
+                mode: nonEmptyString(resolved.rewrittenArgs.mode) ?? null,
+                riskClass,
+                args: resolved.rewrittenArgs,
+                targetProcess:
+                  rawTargetProcess === undefined ? null : normalizeProcessName(rawTargetProcess),
+                decision: "refuse",
+                floorRule: "target_changed",
+                approver: "policy",
+                outcome: "refused",
+              })
+              .pipe(
+                Effect.catch((error) =>
+                  Effect.logWarning("Could not audit target_changed desktop refusal", {
+                    error: error.message,
+                  }),
+                ),
+              );
+            return yield* new DesktopToolError({
+              code: "target_changed",
+              reason:
+                "The desktop target changed after authorization and before execution. Take a fresh desktop_snapshot and retry.",
+            });
+          }
+
+          yield* requireDesktopEnabled;
+          yield* requireNotStopped(runKey);
+          const result = yield* runtime
+            .callTool({ name: tool, arguments: resolved.rewrittenArgs })
+            .pipe(
+              Effect.mapError(
+                (error) => new DesktopToolError({ code: "runtime_failed", reason: error.detail }),
+              ),
+            );
+
+          // 7. Return text and image content without logging raw args or typed text.
+          const extracted = extractCallToolContent(result);
+          if (result.isError === true) {
+            return yield* new DesktopToolError({
+              code: "runtime_failed",
+              reason: extracted.text.trim() || `Desktop tool "${tool}" returned an error.`,
+            });
+          }
+          if (isObserve) {
+            return extracted;
+          }
+          const afterLine = yield* readPostActionForeground;
+          if (afterLine === undefined) {
+            return extracted;
+          }
+          return {
+            ...extracted,
+            text: extracted.text.length > 0 ? `${extracted.text}\n${afterLine}` : afterLine,
+          };
+        }),
+      );
+
+      if (!isObserve) {
+        failureStreaks.delete(runKey);
+      }
+      return content;
+    }).pipe(Effect.tapError((error) => Effect.sync(() => recordFailure(error))));
+
+    const stopTrigger = Effect.raceFirst(
+      Deferred.await(globalSignal),
+      Deferred.await(threadSignal),
+    ).pipe(
+      Effect.andThen(
+        Effect.fail(new DesktopToolError({ code: "stopped", reason: STOPPED_TOOL_REASON })),
+      ),
+    );
+
+    return yield* Effect.raceFirst(body, stopTrigger);
+  });
 
   const stopAll: DesktopActions["Service"]["stopAll"] = Effect.fn("DesktopActions.stopAll")(
     function* (reason) {
