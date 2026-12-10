@@ -51,6 +51,12 @@ import type { MessageResolver } from "../../i18n/messages";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
+import { useAtomValue } from "@effect/atom-react";
+import {
+  resolveUsageAccountRows,
+  type UsageCostBasis,
+} from "@t3tools/client-runtime/state/provider-instance-display";
+import { environmentPresentations } from "../../state/presentation";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { usageAxisDayLabel, usageAxisHourLabel } from "./usageAxisLabels";
 import { UsageAccessCard, type UsageAccessPrompt } from "./UsageAccessCard";
@@ -237,7 +243,18 @@ function UsageScreen(props: {
     isPast24Hours,
     timeZone: window.timeZone,
   };
-  const providers = <ProviderSection merged={merged} metric={metric} compact={wide} />;
+  const providers = (
+    <ProviderSection
+      merged={merged}
+      metric={metric}
+      compact={wide}
+      environmentLabels={
+        new Map(
+          selectedEnvironments.map((environment) => [environment.environmentId, environment.label]),
+        )
+      }
+    />
+  );
 
   const showEnvironmentFilter = environments.length > 0 || selectedEnvironmentIds !== null;
   const environmentMenu = {
@@ -595,11 +612,19 @@ function ProviderSection(props: {
   readonly metric: UsageChartMetric;
   /** Drops the share bar so the list fits beside the chart. */
   readonly compact: boolean;
+  readonly environmentLabels: ReadonlyMap<string, string>;
 }) {
   const { merged, metric } = props;
   const colors = useProviderColors();
   const gt = useGT();
   const locale = useFormattingLocale();
+  const providersByEnvironment = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
+  const basisLabel: Record<UsageCostBasis, string> = {
+    reported: gt`reported`,
+    estimated: gt`estimated`,
+    unpriced: gt`unpriced`,
+    mixed: gt`partly estimated`,
+  };
   if (merged.providers.length === 0) return null;
 
   // Hermes lacks toSorted.
@@ -665,6 +690,31 @@ function ProviderSection(props: {
                   )}`
                 : gt`${{ share: formatPercent(share, undefined, locale) }} of tokens · ${{ cost: formatUsd(provider.costUsd, locale) }}`}
             </Text>
+            {resolveUsageAccountRows(
+              provider.provider,
+              merged.accounts,
+              providersByEnvironment,
+              props.environmentLabels,
+            ).map((row) => {
+              const name =
+                row.attribution === "account"
+                  ? (row.names[0] ?? "")
+                  : row.attribution === "shared"
+                    ? gt`${{ accounts: row.names.join(" + ") }} (shared folder)`
+                    : gt`Unknown account`;
+              return (
+                <View key={row.key} className="flex-row items-baseline justify-between gap-3 pl-4">
+                  <Text className="flex-1 text-sm text-foreground-muted" numberOfLines={1}>
+                    {row.environmentLabel ? `${name} · ${row.environmentLabel}` : name}
+                  </Text>
+                  <Text className="text-sm tabular-nums text-foreground-muted">
+                    {metric === "cost"
+                      ? `${formatUsd(row.costUsd, locale)} · ${basisLabel[row.costBasis]}`
+                      : formatTokens(row.totalTokens, locale)}
+                  </Text>
+                </View>
+              );
+            })}
           </View>
         );
       })}
