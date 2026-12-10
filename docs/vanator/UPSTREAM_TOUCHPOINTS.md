@@ -11,7 +11,7 @@ VENATOR extends upstream [T3 Code](https://github.com/pingdotgg/t3code) rather t
 - **Official Monochrome Palette:**
   - Pure White `#FFFFFF`
   - Silver `#D8DDE5`
-  - VENATOR Steel `#AEB6C2` (matches `VENATOR_THEME` in `packages/shared/src/themePalettes.ts`)
+  - VENATOR Steel `#AEB6C2` (matches the VENATOR dark theme accent on `vanator/ui-venator-theme`)
   - Graphite `#262B33`
   - Charcoal `#101216`
 - Semantic UI status colors (warning, error, success, approval) are preserved for accessibility and security clarity.
@@ -22,7 +22,7 @@ VENATOR extends upstream [T3 Code](https://github.com/pingdotgg/t3code) rather t
 
 - `apps/web/src/components/VenatorMark.tsx`, `VenatorWordmark.tsx`, `VenatorMark.browser.test.tsx`
 - `apps/web/src/components/sidebar/SidebarChrome.tsx` (sidebar lockup + `aria-label="VENATOR home"`)
-- `apps/web/src/components/standalone-page.tsx` (standalone page header lockup)
+- `apps/web/src/components/ui/standalone-page.tsx` (standalone page header lockup)
 - `apps/web/src/branding.ts` (`APP_BASE_NAME` fallback `"VENATOR"`), `apps/web/vite.config.ts` (`bootstrapTitlePlugin` baseName `"VENATOR"`)
 - `apps/web/index.html` (zero-flash `<title>VENATOR</title>`, inline Nile Delta `#boot-shell-logo` SVG, `theme-color` `#101216`)
 - `apps/web/src/lib/bootError.ts` (boot error copy)
