@@ -39,6 +39,7 @@ import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
+import { VenatorWordmark } from "../VenatorWordmark";
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
@@ -2536,6 +2537,7 @@ export function AboutSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="about" title={gt`App`}>
+        <SettingsRow title={<VenatorWordmark size="md" />} description={gt`Built on T3 Code.`} />
         {primaryPolicy ? (
           <SettingsRow
             title={gt`Organization`}
