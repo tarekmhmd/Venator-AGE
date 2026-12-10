@@ -206,4 +206,48 @@ describe("chatBackgroundImage", () => {
     });
     unsubscribe();
   });
+
+  it("reloads the background object URL when restored from bfcache", async () => {
+    const fakeIdb = createFakeIndexedDb();
+    vi.stubGlobal("indexedDB", fakeIdb.indexedDB);
+    vi.stubGlobal("createImageBitmap", async () => ({ width: 8, height: 8, close: vi.fn() }));
+    let nextId = 0;
+    const revoked: Array<string> = [];
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:test/bfcache-${++nextId}`);
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation((url) => void revoked.push(url));
+    const windowListeners = new Map<string, Set<(event: unknown) => void>>();
+    vi.stubGlobal("window", {
+      addEventListener: (type: string, listener: (event: unknown) => void) => {
+        const set = windowListeners.get(type) ?? new Set();
+        set.add(listener);
+        windowListeners.set(type, set);
+      },
+      removeEventListener: (type: string, listener: (event: unknown) => void) => {
+        windowListeners.get(type)?.delete(listener);
+      },
+    });
+
+    const unsubscribe = subscribeChatBackgroundImage(() => undefined);
+    await vi.waitFor(() => expect(getChatBackgroundImageSnapshot().status).toBe("ready"));
+    const file = new File([new Uint8Array([1, 2, 3])], "wall.png", { type: "image/png" });
+    expect(await saveChatBackgroundImage(file)).toEqual({ ok: true });
+    expect(getChatBackgroundImageSnapshot().objectUrl).toBe("blob:test/bfcache-1");
+
+    for (const listener of windowListeners.get("pagehide") ?? []) listener({});
+    expect(revoked).toContain("blob:test/bfcache-1");
+
+    for (const listener of windowListeners.get("pageshow") ?? []) {
+      listener({ persisted: true });
+    }
+    await vi.waitFor(() =>
+      expect(getChatBackgroundImageSnapshot()).toEqual({
+        status: "ready",
+        hasImage: true,
+        objectUrl: "blob:test/bfcache-2",
+      }),
+    );
+
+    unsubscribe();
+    expect(revoked).toContain("blob:test/bfcache-2");
+  });
 });
