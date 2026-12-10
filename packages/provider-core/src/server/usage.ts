@@ -89,6 +89,8 @@ export interface ProviderUsageInstance<Config> {
 
 export interface ProviderUsageScan {
   readonly dir: string;
+  /** Instances this source belongs to; when absent, a scan of a single instance is attributed to it. */
+  readonly instanceIds?: ReadonlyArray<ProviderInstanceId>;
   readonly volumeId?: string;
   readonly hostId?: string;
   readonly status?: UsageSource["status"];
