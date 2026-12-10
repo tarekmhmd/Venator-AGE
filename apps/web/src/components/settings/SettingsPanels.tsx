@@ -549,6 +549,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(settings.language !== DEFAULT_UNIFIED_SETTINGS.language ? [gt`Language`] : []),
     ...(settings.usageLimitsShowUsed ? [gt`Show usage consumed`] : []),
+    ...(settings.usagePopoverMode !== DEFAULT_UNIFIED_SETTINGS.usagePopoverMode
+      ? [gt`Usage limits`]
+      : []),
     ...(settings.timestampFormat !== DEFAULT_UNIFIED_SETTINGS.timestampFormat
       ? [gt`Time format`]
       : []),
@@ -1190,7 +1193,6 @@ export function GeneralSettingsPanel() {
                 onClick={() =>
                   updateSettings({
                     usageLimitsShowUsed: DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed,
-                    usagePopoverMode: DEFAULT_UNIFIED_SETTINGS.usagePopoverMode,
                   })
                 }
               />
