@@ -1,11 +1,11 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import { FlaskConicalIcon, ListTreeIcon } from "lucide-react";
 
-import { buildThreadRouteParams } from "../threadRoutes";
-import { useThreadShells } from "../state/entities";
+import { useDelegatedUnderParent, useVisibleThreadShells } from "../state/entities";
 import { useEnvironments } from "../state/environments";
+import { buildThreadRouteParams } from "../threadRoutes";
 import {
   ADDON_ICON_CLASS,
   ITEM_ICON_CLASS,
@@ -16,13 +16,15 @@ import { deriveCommandPaletteThreadGroups } from "./commandPaletteGroupItems.log
 
 export function useCommandPaletteGroupItems(): CommandPaletteSubmenuItem | null {
   const { environments } = useEnvironments();
-  const threads = useThreadShells();
+  const threads = useVisibleThreadShells();
+  const delegatedUnderParent = useDelegatedUnderParent();
   const navigate = useNavigate();
   const gt = useGT();
 
   const { hasCapableEnvironment, anyEnabled, groups } = deriveCommandPaletteThreadGroups(
     threads,
     environments,
+    { delegatedUnderParent },
   );
   if (!hasCapableEnvironment) return null;
 
@@ -36,8 +38,13 @@ export function useCommandPaletteGroupItems(): CommandPaletteSubmenuItem | null 
         kind: "action",
         value: `thread-group:jump:${group.id}`,
         title: group.name,
-        description:
-          group.memberCount === 1 ? gt`1 thread` : gt`${{ count: group.memberCount }} threads`,
+        description: gt`${plural(
+          { count: group.memberCount },
+          {
+            one: part`${{ count: group.memberCount }} thread`,
+            other: part`${{ count: group.memberCount }} threads`,
+          },
+        )}`,
         searchTerms: [group.name, group.firstThread.title, "group", "jump"],
         icon: <ListTreeIcon className={ITEM_ICON_CLASS} />,
         run: async () => {
@@ -78,7 +85,14 @@ export function useCommandPaletteGroupItems(): CommandPaletteSubmenuItem | null 
   return {
     kind: "submenu",
     value: "action:thread-groups",
-    searchTerms: ["thread groups", "groups", "labs", "multi-model", "sub-threads", "jump to group"],
+    searchTerms: [
+      "thread groups",
+      "groups",
+      "labs",
+      "related threads",
+      "sub-threads",
+      "jump to group",
+    ],
     title: gt`Thread groups`,
     description: anyEnabled ? undefined : gt`Off in Labs`,
     icon: <ListTreeIcon className={ITEM_ICON_CLASS} />,
