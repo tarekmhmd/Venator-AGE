@@ -159,6 +159,7 @@ export function UsagePopoverPopup({
       sideOffset={8}
       width="lg"
       padding="compact"
+      aria-label={gt`Usage limits`}
       className="max-w-[calc(100vw-1.5rem)]"
       data-slot="usage-popover"
     >
