@@ -50,7 +50,7 @@ VENATOR extends upstream [T3 Code](https://github.com/pingdotgg/t3code) rather t
 - `apps/web/src/components/onboarding/WelcomePage.tsx` (restrained `VenatorWordmark` header + VENATOR telemetry/project-import copy)
 - `apps/web/src/components/HostedEmptyState.tsx`
 - `apps/web/src/components/chat/TimelineAssistantRows.tsx`, `turnDetailAnnouncement.ts` (author heading derived from `APP_BASE_NAME`), `QueuedRunsControl.tsx`, `TimelineUserMessageRow.tsx`, `McpSignInCard.tsx`, `TimelineToolActivityIcon.tsx`, `V2LifecycleRow.tsx`
-- `apps/web/src/components/CommandPalette.tsx`, `RightPanelTabs.tsx`, `EnvironmentContextChip.tsx`, `usage/UsageAccessDialog.tsx`, `sidebar/UpdateEverythingDialog.tsx`, `connection/clientMetadata.ts` + all 11 web locale catalogs
+- `apps/web/src/components/CommandPalette.tsx`, `mcp/UseInAnotherAppDialog.tsx`, `auth/ConnectAgentSurface.tsx`, `settings/NotificationSettings.tsx`, `RightPanelTabs.tsx`, `EnvironmentContextChip.tsx`, `usage/UsageAccessDialog.tsx`, `sidebar/UpdateEverythingDialog.tsx`, `connection/clientMetadata.ts` + all 11 web locale catalogs
 
 ## 3. Preserved Upstream T3 Code Boundaries (DO NOT CHANGE)
 
