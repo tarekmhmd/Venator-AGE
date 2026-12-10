@@ -1,6 +1,7 @@
 import {
   USAGE_MERGE_COMPATIBLE_SINCE,
   type EnvironmentId,
+  type ProviderInstanceId,
   type UsageBucket,
   type UsageProviderKind,
   type UsageSource,
@@ -34,6 +35,30 @@ export interface ModelTotals {
   readonly records: number;
   readonly unpricedRecords: number;
   readonly unpricedTokens: number;
+  readonly costShare: number;
+  readonly tokenShare: number;
+}
+
+/**
+ * Whose usage a total is. `account`: one provider instance. `shared`: several instances resolve to
+ * one usage directory, so their usage cannot be told apart. `unattributed`: the server did not
+ * say (older server, or a source no instance claims).
+ */
+export type UsageAccountAttribution = "account" | "shared" | "unattributed";
+
+export interface AccountTotals {
+  /** Stable per environment, provider and instance set. */
+  readonly key: string;
+  readonly environmentId: EnvironmentId;
+  readonly provider: UsageProviderKind;
+  readonly instanceIds: readonly ProviderInstanceId[];
+  readonly attribution: UsageAccountAttribution;
+  readonly costUsd: number;
+  readonly totalTokens: number;
+  readonly records: number;
+  /** Records whose cost the provider reported; the rest are estimated or unpriced. */
+  readonly providerReportedRecords: number;
+  readonly unpricedRecords: number;
   readonly costShare: number;
   readonly tokenShare: number;
 }
@@ -97,6 +122,8 @@ export interface MergedUsage {
   readonly records: number;
   readonly sessions: number;
   readonly providers: readonly ProviderTotals[];
+  /** The same usage split by provider account; sums to the provider totals. */
+  readonly accounts: readonly AccountTotals[];
   readonly models: readonly ModelTotals[];
   readonly daily: readonly DailyTotals[];
   readonly hourly: readonly HourlyTotals[];
@@ -151,6 +178,28 @@ function bucketsForSource(summary: UsageSummary, source: UsageSource): readonly 
       (bucket.sourcePath === source.fingerprint.resolvedHomePath ||
         (bucket.sourcePath === undefined && providerSources.length === 1)),
   );
+}
+
+const NO_INSTANCES: readonly ProviderInstanceId[] = [];
+
+/** The instances a bucket's source belongs to, from the summary that reported it. */
+function bucketInstances(
+  summary: UsageSummary,
+): (bucket: UsageBucket) => readonly ProviderInstanceId[] {
+  const bySource = new Map<string, readonly ProviderInstanceId[]>();
+  const sourcesByProvider = new Map<UsageProviderKind, UsageSource[]>();
+  for (const source of summary.sources) {
+    const { provider, resolvedHomePath } = source.fingerprint;
+    bySource.set(`${provider}\u0000${resolvedHomePath}`, source.instanceIds ?? NO_INSTANCES);
+    sourcesByProvider.set(provider, [...(sourcesByProvider.get(provider) ?? []), source]);
+  }
+  return (bucket) => {
+    if (bucket.sourcePath !== undefined) {
+      return bySource.get(`${bucket.provider}\u0000${bucket.sourcePath}`) ?? NO_INSTANCES;
+    }
+    const only = sourcesByProvider.get(bucket.provider);
+    return only?.length === 1 ? (only[0]!.instanceIds ?? NO_INSTANCES) : NO_INSTANCES;
+  };
 }
 
 function bucketKey(bucket: UsageBucket): string {
@@ -310,6 +359,7 @@ const EMPTY_MERGED: MergedUsage = {
   records: 0,
   sessions: 0,
   providers: [],
+  accounts: [],
   models: [],
   daily: [],
   hourly: [],
@@ -381,6 +431,19 @@ export function mergeUsage(
     UsageProviderKind,
     { costUsd: number; totalTokens: number; records: number; sessions: number }
   >();
+  const accountAccumulator = new Map<
+    string,
+    {
+      environmentId: EnvironmentId;
+      provider: UsageProviderKind;
+      instanceIds: readonly ProviderInstanceId[];
+      costUsd: number;
+      totalTokens: number;
+      records: number;
+      providerReportedRecords: number;
+      unpricedRecords: number;
+    }
+  >();
   const modelAccumulator = new Map<
     string,
     {
@@ -422,6 +485,7 @@ export function mergeUsage(
       sourceKey,
     );
     if (buckets.length > 0) contributingEnvironments.push(environment.environmentId);
+    const instancesOf = bucketInstances(environment.summary);
 
     for (const [providerKind, providerSessions] of sessionsByProvider) {
       sessions += providerSessions;
@@ -469,6 +533,26 @@ export function mergeUsage(
       provider.totalTokens += tokens;
       provider.records += bucket.records;
       providerAccumulator.set(bucket.provider, provider);
+
+      const instanceIds = [...instancesOf(bucket)].sort();
+      const accountKey = JSON.stringify([environment.environmentId, bucket.provider, instanceIds]);
+      const account = accountAccumulator.get(accountKey) ?? {
+        environmentId: environment.environmentId,
+        provider: bucket.provider,
+        instanceIds,
+        costUsd: 0,
+        totalTokens: 0,
+        records: 0,
+        providerReportedRecords: 0,
+        unpricedRecords: 0,
+      };
+      account.costUsd += bucket.costUsd;
+      account.totalTokens += tokens;
+      account.records += bucket.records;
+      account.unpricedRecords += bucket.unpricedRecords;
+      if (bucket.costSource === "providerReported")
+        account.providerReportedRecords += bucket.records;
+      accountAccumulator.set(accountKey, account);
 
       const modelKey = `${bucket.provider} ${bucket.model}`;
       const model = modelAccumulator.get(modelKey) ?? {
@@ -553,6 +637,21 @@ export function mergeUsage(
     }))
     .sort((a, b) => b.costUsd - a.costUsd);
 
+  const accounts: AccountTotals[] = [...accountAccumulator.entries()]
+    .map(([key, totals]) => ({
+      key,
+      ...totals,
+      attribution:
+        totals.instanceIds.length === 1
+          ? ("account" as const)
+          : totals.instanceIds.length > 1
+            ? ("shared" as const)
+            : ("unattributed" as const),
+      costShare: costUsd === 0 ? 0 : totals.costUsd / costUsd,
+      tokenShare: totalTokens === 0 ? 0 : totals.totalTokens / totalTokens,
+    }))
+    .sort((a, b) => b.costUsd - a.costUsd || b.totalTokens - a.totalTokens);
+
   const models: ModelTotals[] = [...modelAccumulator.entries()]
     .map(([key, totals]) => ({
       model: key.slice(key.indexOf(" ") + 1),
@@ -592,6 +691,7 @@ export function mergeUsage(
     records,
     sessions,
     providers,
+    accounts,
     models,
     daily,
     hourly,
