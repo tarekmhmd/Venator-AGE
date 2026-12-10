@@ -6919,8 +6919,16 @@
   "9db16884c1c9d324": "Retour",
   "480646ceb98c7163": "Fermer",
   "30c73ff7ef6c9354": "Aller au groupe",
-  "994a0b6f18a4d6c6": "1 fil",
-  "b1fbd3b63e44a0b0": [["count"], " fils"],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil"],
+        "other": [["count"], " fils"]
+      }
+    ]
+  ],
   "65be55ab7a5695a0": "Labs",
   "eca7fb8fabb3f11b": "Ouvrir Labs : Groupes de fils",
   "45014e3cbb09805a": "Gérer les groupes de fils dans Paramètres → Labs",
