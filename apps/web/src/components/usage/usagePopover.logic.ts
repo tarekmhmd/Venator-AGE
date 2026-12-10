@@ -1,9 +1,9 @@
 import type { ServerProvider, ServerProviderUsageWindow } from "@t3tools/contracts";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
 import {
-  displayLimitWindows,
   type LimitAccount,
   remainingPercent,
+  sortUsageWindows,
   usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
 
@@ -84,7 +84,7 @@ export function projectUsageAccounts(
 ): readonly UsageAccountProjection[] {
   const projected: Array<UsageAccountProjection> = [];
   for (const account of accounts) {
-    const rawWindows = displayLimitWindows(account.limits);
+    const rawWindows = sortUsageWindows(account.driver, account.limits.windows);
     if (rawWindows.length === 0) continue;
 
     let worstRemaining = 100;
