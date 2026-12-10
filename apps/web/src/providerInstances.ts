@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import {
   normalizeProviderAccentColor,
+  resolveProviderAccountLabel,
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
 } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -30,6 +31,8 @@ export interface ProviderInstanceEntry {
   readonly instanceId: ProviderInstanceId;
   readonly driverKind: ProviderDriverKind;
   readonly displayName: string;
+  /** Instance name and signed-in identity, when they say more than the provider name. */
+  readonly accountLabel?: string | undefined;
   readonly accentColor?: string | undefined;
   readonly acpRegistryAgentId?: string | undefined;
   readonly acpRegistryIconUrl?: string | undefined;
@@ -41,6 +44,23 @@ export interface ProviderInstanceEntry {
   readonly isAvailable: boolean;
   readonly snapshot: ServerProvider;
   readonly models: ReadonlyArray<ServerProviderModel>;
+}
+
+/** "Claude · Claude Pro Subscription": the instance with the account it is signed in to. */
+export function providerInstanceAccountTitle(
+  entry: Pick<ProviderInstanceEntry, "displayName" | "accountLabel">,
+): string {
+  const account = entry.accountLabel;
+  if (!account || account === entry.displayName) return entry.displayName;
+  return account.startsWith(entry.displayName) ? account : `${entry.displayName} · ${account}`;
+}
+
+/** What to show after a model name: the instance only when it needs telling apart, the account always. */
+export function providerAccountDetail(
+  entry: Pick<ProviderInstanceEntry, "displayName" | "accountLabel">,
+  showInstance: boolean,
+): string | undefined {
+  return showInstance ? providerInstanceAccountTitle(entry) : entry.accountLabel;
 }
 
 /** Status dots share one corner per user, so a badge on one row can't move only that row's dot. */
@@ -97,6 +117,7 @@ export function deriveProviderInstanceEntries(
       instanceId,
       driverKind,
       displayName: resolveProviderInstanceDisplayName(snapshot),
+      accountLabel: resolveProviderAccountLabel(snapshot),
       accentColor: normalizeProviderAccentColor(snapshot.accentColor),
       ...(driverKind === "acpRegistry" && snapshot.iconUrl
         ? { acpRegistryIconUrl: snapshot.iconUrl }
