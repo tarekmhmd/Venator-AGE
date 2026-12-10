@@ -95,7 +95,12 @@ export function UsageStrip({ className }: { readonly className?: string }) {
               );
             })}
             {strip.overflowCount > 0 ? (
-              <span className="shrink-0 text-3xs font-medium text-muted-foreground tabular-nums">
+              <span
+                className={cn(
+                  "shrink-0 text-3xs font-medium text-muted-foreground tabular-nums",
+                  toneTextClass(strip.worstTone),
+                )}
+              >
                 {`+${strip.overflowCount}`}
               </span>
             ) : null}
