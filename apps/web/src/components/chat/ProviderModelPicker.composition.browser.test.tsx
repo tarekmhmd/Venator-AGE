@@ -13,7 +13,15 @@ import { ProviderModelPicker } from "./ProviderModelPicker";
 
 const instanceId = ProviderInstanceId.make("codex");
 
-function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig }) {
+function Picker({
+  keybindings = [],
+  email,
+  triggerAriaLabel = "Choose model",
+}: {
+  keybindings?: ResolvedKeybindingsConfig;
+  email?: string;
+  triggerAriaLabel?: string;
+}) {
   const [model, setModel] = useState("original");
   return (
     <>
@@ -31,7 +39,7 @@ function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig 
             installed: true,
             version: null,
             status: "ready",
-            auth: { status: "authenticated" },
+            auth: { status: "authenticated", ...(email ? { email } : {}) },
             checkedAt: "2026-01-01T00:00:00.000Z",
             models: [],
             slashCommands: [],
@@ -50,7 +58,7 @@ function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig 
             ],
           ])
         }
-        triggerAriaLabel="Choose model"
+        triggerAriaLabel={triggerAriaLabel}
         onInstanceModelChange={(_, selected) => setModel(selected)}
       />
     </>
@@ -90,4 +98,13 @@ it("keeps composition keys out of model selection and dismissal", async () => {
   await expect.element(search).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(search).not.toBeInTheDocument();
+});
+
+it("names the signed-in account in the trigger's accessible name", async () => {
+  await using _ = await render(
+    <Picker email="dev@example.com" triggerAriaLabel="Original model" />,
+  );
+  await expect
+    .element(page.getByRole("button", { name: "Original model, dev@example.com", exact: true }))
+    .toBeVisible();
 });
