@@ -186,6 +186,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     : triggerTitle;
   const showInstanceBadge =
     activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
+  // The account must stay visible beside a selected model, not only in its badge or settings.
+  const activeAccountLabel =
+    activeEntry !== null && props.triggerLabel === undefined
+      ? (activeEntry.accountLabel ?? activeEntry.displayName)
+      : undefined;
 
   const setIsMenuOpen = (open: boolean) => {
     props.onOpenChange?.(open);
@@ -284,8 +289,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const allModelNames = selectedEntries
     ? selectedEntries.map((selection) => selection.fullLabel).join(", ") || gt`Choose models`
     : undefined;
+  const triggerAccountLabel = selectedEntries ? undefined : activeAccountLabel;
+  // The model name already names the provider; screen readers hear only a real account.
+  const triggerAccountAriaLabel =
+    selectedEntries || props.triggerLabel !== undefined ? undefined : activeEntry?.accountLabel;
   const triggerTooltipContent = [
     props.triggerLabel ?? allModelNames ?? triggerLabel,
+    triggerAccountLabel,
     props.triggerDetail,
     shortcutLabel,
   ]
@@ -373,6 +383,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             ref={triggerRef}
             aria-label={[
               props.triggerAriaLabel ?? props.triggerLabel ?? allModelNames ?? triggerLabel,
+              triggerAccountAriaLabel,
               props.triggerDetail,
             ]
               .filter(Boolean)
@@ -462,6 +473,14 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               {triggerText}
             </SharedTooltipTrigger>
           )}
+          {triggerAccountLabel ? (
+            <span
+              data-chat-provider-model-picker-account="true"
+              className="min-w-0 max-w-32 shrink truncate text-muted-foreground"
+            >
+              {triggerAccountLabel}
+            </span>
+          ) : null}
           {props.triggerSuffix}
           {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
             <Badge variant="outline" size="sm">
