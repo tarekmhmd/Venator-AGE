@@ -1649,6 +1649,69 @@ describe("UsageService", () => {
         sources.filter((source) => source.fingerprint.provider === "codex").length,
         1,
       );
+      // Three Codex accounts resolve to one directory, so its usage stays shared among them.
+      assert.deepStrictEqual(
+        [...(sources.find((source) => source.fingerprint.provider === "codex")?.instanceIds ?? [])]
+          .map(String)
+          .sort(),
+        ["codex-alias", "codex-shadow", "codex-work"],
+      );
+      assert.deepStrictEqual(
+        sources.find((source) => source.fingerprint.provider === "grok")?.instanceIds,
+        [ProviderInstanceId.make("grok-work")],
+      );
+    }),
+  );
+
+  it.effect("attributes each account's usage to its own instance", () =>
+    Effect.gen(function* () {
+      const { transcript, settings, home } = yield* setup;
+      const workHome = NodePath.join(home, "claude-work");
+      yield* Effect.promise(async () => {
+        await NodeFSP.writeFile(transcript, claudeLine(1, 5));
+        await NodeFSP.mkdir(NodePath.join(workHome, "projects", "proj"), { recursive: true });
+        await NodeFSP.writeFile(
+          NodePath.join(workHome, "projects", "proj", "session.jsonl"),
+          claudeLine(2, 7),
+        );
+      });
+      const service = yield* UsageService.make.pipe(
+        Effect.provide(
+          layerService({
+            prefix: "usage-service-per-account-test",
+            home,
+            settings: {
+              ...settings,
+              providerInstances: {
+                ...settings.providerInstances,
+                [ProviderInstanceId.make("claude-work")]: {
+                  driver: ProviderDriverKind.make("claudeAgent"),
+                  config: { homePath: workHome },
+                },
+              },
+            },
+          }),
+        ),
+      );
+      const summary = yield* service.readSummary(WINDOW);
+      const outputByInstance = new Map<string, number>();
+      for (const bucket of summary.buckets) {
+        const source = summary.sources.find(
+          (candidate) =>
+            candidate.fingerprint.provider === bucket.provider &&
+            candidate.fingerprint.resolvedHomePath === bucket.sourcePath,
+        );
+        assert.strictEqual(source?.instanceIds?.length, 1);
+        const instanceId = String(source?.instanceIds?.[0]);
+        outputByInstance.set(
+          instanceId,
+          (outputByInstance.get(instanceId) ?? 0) + bucket.totals.outputTokens,
+        );
+      }
+      assert.deepStrictEqual(Object.fromEntries(outputByInstance), {
+        claudeAgent: 5,
+        "claude-work": 7,
+      });
     }),
   );
 
