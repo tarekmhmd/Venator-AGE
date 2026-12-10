@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { usageProgress } from "@t3tools/client-runtime/state/usage-progress";
+import {
+  resolveUsageAccountRows,
+  type UsageCostBasis,
+} from "@t3tools/client-runtime/state/provider-instance-display";
 import { type EnvironmentId, type UsageProviderKind } from "@t3tools/contracts";
 import {
   enumerateDays,
@@ -282,7 +286,23 @@ export function UsageScreen() {
         ),
       );
       if (merged.providers.length > 0) {
-        add("providers", dim(<ProviderSection merged={merged} metric={metric} />));
+        add(
+          "providers",
+          dim(
+            <ProviderSection
+              merged={merged}
+              metric={metric}
+              environmentLabels={
+                new Map(
+                  selectedEnvironments.map((environment) => [
+                    environment.environmentId,
+                    environment.label,
+                  ]),
+                )
+              }
+            />,
+          ),
+        );
       }
       add("totals", dim(<TotalsSection merged={merged} isPast24Hours={isPast24Hours} />));
       if (merged.costUsd > 0) add("cost", dim(<CostSection merged={merged} />));
@@ -566,12 +586,20 @@ function ShareBar(props: { readonly share: number; readonly color: string }) {
 function ProviderSection(props: {
   readonly merged: MergedUsage;
   readonly metric: UsageChartMetric;
+  readonly environmentLabels: ReadonlyMap<string, string>;
 }) {
   const { merged, metric } = props;
   const theme = useTheme();
   const m = useMessages();
   const colors = useProviderColors();
   const locale = useFormattingLocale();
+  const providersByEnvironment = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
+  const basisLabel: Record<UsageCostBasis, string> = {
+    reported: m(msg("reported")),
+    estimated: m(msg("estimated")),
+    unpriced: m(msg("unpriced")),
+    mixed: m(msg("partly estimated")),
+  };
   const ordered = [...merged.providers].sort((a, b) =>
     metric === "cost" ? b.costUsd - a.costUsd : b.totalTokens - a.totalTokens,
   );
@@ -604,6 +632,36 @@ function ProviderSection(props: {
                       msg`${{ share: formatPercent(share, undefined, locale) }} of tokens · ${{ cost: formatUsd(provider.costUsd, locale) }}`,
                     )}
               </Text>
+              {resolveUsageAccountRows(
+                provider.provider,
+                merged.accounts,
+                providersByEnvironment,
+                props.environmentLabels,
+              ).map((row) => {
+                const name =
+                  row.attribution === "account"
+                    ? (row.names[0] ?? "")
+                    : row.attribution === "shared"
+                      ? m(msg`${{ accounts: row.names.join(" + ") }} (shared folder)`)
+                      : m(msg("Unknown account"));
+                return (
+                  <View key={row.key} layout={{ flexDirection: "row", gap: 12, paddingLeft: 16 }}>
+                    <Text
+                      fontSize={14}
+                      color={theme.secondary}
+                      numberOfLines={1}
+                      layout={{ flex: 1 }}
+                    >
+                      {row.environmentLabel ? `${name} · ${row.environmentLabel}` : name}
+                    </Text>
+                    <Text fontSize={14} color={theme.secondary}>
+                      {metric === "cost"
+                        ? `${formatUsd(row.costUsd, locale)} · ${basisLabel[row.costBasis]}`
+                        : formatTokens(row.totalTokens, locale)}
+                    </Text>
+                  </View>
+                );
+              })}
             </View>
           </View>
         );
