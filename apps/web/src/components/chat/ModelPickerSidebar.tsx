@@ -9,6 +9,7 @@ import { cn } from "~/lib/utils";
 import type { MessageResolver } from "../../i18n/messages";
 import {
   isProviderInstancePickerReady,
+  providerInstanceAccountTitle,
   shouldShowInstanceBadge,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
@@ -71,7 +72,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
     ? describeUnavailableInstance(props.entry, props.messageResolver)
     : isContextDisabled
       ? (props.getDisabledInstanceTooltip?.(props.entry) ?? props.entry.displayName)
-      : props.entry.displayName;
+      : providerInstanceAccountTitle(props.entry);
 
   const button = (
     <Toolbar.Button
@@ -97,7 +98,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
       focusableWhenDisabled={!isDisabled}
       aria-pressed={props.selected}
       type="button"
-      aria-label={isUnavailable || isContextDisabled ? tooltip : props.entry.displayName}
+      aria-label={tooltip}
     >
       <ProviderInstanceIcon
         driverKind={props.entry.driverKind}
