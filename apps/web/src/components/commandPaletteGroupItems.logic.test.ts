@@ -95,4 +95,20 @@ describe("deriveCommandPaletteThreadGroups", () => {
       },
     ]);
   });
+
+  it("handles mixed environments where one machine is enabled and another is capable but disabled", () => {
+    const result = deriveCommandPaletteThreadGroups(
+      [
+        makeThread("t1", "Enabled thread", { id: "g-a", name: "Alpha" }),
+        makeThread("t2", "Disabled machine thread (group stripped by shell)", null),
+      ],
+      [makeEnv(true, true), makeEnv(true, false)],
+    );
+
+    expect(result.hasCapableEnvironment).toBe(true);
+    expect(result.anyEnabled).toBe(true);
+    expect(result.groups).toHaveLength(1);
+    expect(result.groups[0]?.name).toBe("Alpha");
+    expect(result.groups[0]?.memberCount).toBe(1);
+  });
 });
