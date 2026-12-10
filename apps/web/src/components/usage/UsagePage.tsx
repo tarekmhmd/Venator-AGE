@@ -48,6 +48,8 @@ import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useEnvironmentProviders } from "../../state/environments";
+import { UsageAccountRows } from "./UsageAccountRows";
 import {
   enumerateDays,
   enumerateHourStarts,
@@ -691,6 +693,10 @@ function UsageOverview({
     0,
   );
   const rankedProviders = rankProvidersByMetric(activeProviders, merged.providers, metric);
+  const providersByEnvironment = useEnvironmentProviders();
+  const environmentLabels = new Map(
+    selectedEnvironments.map((environment) => [environment.environmentId, environment.label]),
+  );
 
   return (
     <div aria-busy={loadingPartial} className="flex flex-col gap-6">
@@ -819,6 +825,16 @@ function UsageOverview({
                       )}`
                     : gt`${{ share: formatPercent(share, undefined, locale) }} of tokens · ${{ cost: formatUsd(totals?.costUsd ?? 0, locale) }}`}
                 </p>
+                {awaitingData ? null : (
+                  <UsageAccountRows
+                    provider={provider}
+                    accounts={merged.accounts}
+                    metric={metric}
+                    providersByEnvironment={providersByEnvironment}
+                    environmentLabels={environmentLabels}
+                    className={figureClass(providerLoading)}
+                  />
+                )}
               </div>
             );
           })}
