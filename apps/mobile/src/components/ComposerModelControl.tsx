@@ -52,6 +52,8 @@ export function ComposerModelControl(props: {
       })
     : null;
   const shortLabel = props.modelOption?.shortName ?? label;
+  const account = badge?.accountLabel;
+  const detail = [summary, account].filter(Boolean).join(" · ");
   return (
     <ComposerInlineControl
       accessibilityLabel={[
@@ -59,6 +61,7 @@ export function ComposerModelControl(props: {
         label,
         badge?.showBadge ? badge.displayName : null,
         summary,
+        account,
       ]
         .filter(Boolean)
         .join(", ")}
@@ -99,9 +102,9 @@ export function ComposerModelControl(props: {
             numberOfLines={1}
           >
             {shortLabel}
-            {summary ? ` · ${summary}` : ""}
+            {detail ? ` · ${detail}` : ""}
           </Text>
-        ) : summary ? (
+        ) : detail ? (
           <Text
             className={
               props.size === "large"
@@ -110,7 +113,7 @@ export function ComposerModelControl(props: {
             }
             numberOfLines={1}
           >
-            {summary}
+            {detail}
           </Text>
         ) : undefined
       }
