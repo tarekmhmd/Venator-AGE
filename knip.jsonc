@@ -112,6 +112,8 @@
       // named subcomponents even before they have callers; the file audit still
       // reports an entire component module when nothing imports it.
       "ignoreIssues": { "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"] },
+      // Upstream T3 Code wordmark preserved untouched for upstream compatibility.
+      "ignore": ["src/components/T3Wordmark.tsx"],
     },
     "apps/docs": {
       // The blume CLI loads its config by file name.
