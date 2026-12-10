@@ -24,6 +24,7 @@ export interface CommandPaletteThreadGroupsState {
 export function deriveCommandPaletteThreadGroups(
   threads: readonly EnvironmentThreadShell[],
   environments: readonly Pick<EnvironmentPresentation, "serverConfig">[],
+  options?: Parameters<typeof filterVisibleThreadListThreads>[1],
 ): CommandPaletteThreadGroupsState {
   let hasCapableEnvironment = false;
   let anyEnabled = false;
@@ -45,7 +46,7 @@ export function deriveCommandPaletteThreadGroups(
     };
   }
 
-  const grouped = threadGroups(filterVisibleThreadListThreads(threads));
+  const grouped = threadGroups(filterVisibleThreadListThreads(threads, options));
   const groups: Array<CommandPaletteGroupEntry> = [];
   for (const members of grouped.values()) {
     const first = members[0];
