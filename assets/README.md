@@ -1,6 +1,17 @@
 # Brand icons
 
-The three Icon Composer projects are the source of truth for full application icons:
+## VENATOR production icons
+
+VENATOR's monochrome Nile Delta production icons live under `assets/venator/`:
+
+- `venator/venator-mark.svg` (primary mark, 48px+)
+- `venator/venator-mark-compact.svg` (simplified 3-branch mark, 16px–32px)
+
+Run `vp run icons:export:venator` from the repository root to regenerate all 16 deterministic PNG/ICO exports under `assets/venator/` and `apps/web/public/` (cross-platform via `sharp`, no macOS Icon Composer required). Run `vp run icons:check:venator` to verify byte-identical parity without modifying files.
+
+## Upstream Icon Composer projects (dev / nightly)
+
+The Icon Composer projects remain the source of truth for upstream dev/nightly icons:
 
 - `dev/app-icon.icon`
 - `nightly/app-icon.icon`
