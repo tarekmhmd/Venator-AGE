@@ -9320,8 +9320,8 @@
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
   "e9f4b93c4ec30453": "Sign-in code",
-  "33194f3e1b80f838": [
-    "Get one from Use T3 Code in another app (MCP), Settings → Sharing & access, or",
+  "b8844540eee44cc6": [
+    "Get one from Use VENATOR in another app (MCP), Settings → Sharing & access, or",
     " ",
     {
       "t": "code",
@@ -12947,7 +12947,6 @@
   "d10b9053652c352a": "App",
   "e97ae06dbdd1bb66": "Access",
   "11940688ec3a7047": "Connect",
-  "c239ef746faef305": "Use T3 Code in another app (MCP)",
   "f5ccb1b5c018dcf4": "Connect to an environment first.",
   "035b7343f23df8b2": "T3 Connect is not available in this build.",
   "3086b6040d9dca6a": "What can the app do?",
@@ -17919,7 +17918,7 @@
       "c": "More info"
     }
   ],
-  "b98758fde5f1896b": "System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while T3 Code is open.",
+  "78e001cb1421d09c": "System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while VENATOR is open.",
   "8f3543ce0f2efc8f": "Notifications need a supported browser over HTTPS, or the desktop app. Sound only is still available.",
   "ef17f1556922239b": "Notifications are unavailable in this browser. Sound only is still available.",
   "9ee6f063bf6f5ed6": "Allow notifications in your browser or system settings, then choose this option again. Sound only is still available.",
