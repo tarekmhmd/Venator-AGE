@@ -185,6 +185,7 @@ export function useModelSummary(ref: ThreadRef) {
     driver: current?.driver ?? null,
     label: current?.shortName ?? selection?.model ?? m(msg("Model")),
     effortLabel,
+    accountLabel: current?.accountLabel,
   };
 }
 
@@ -930,7 +931,9 @@ function ModelPickerContent() {
         type: "header",
         key: `header:${activeGroup.providerKey}`,
         data: {
-          title: activeGroup.providerLabel,
+          title: activeGroup.accountLabel
+            ? `${activeGroup.providerLabel} · ${activeGroup.accountLabel}`
+            : activeGroup.providerLabel,
           driver: activeGroup.driver,
           icon: null,
         },
