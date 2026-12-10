@@ -106,6 +106,12 @@ export const UsageSource = Schema.Struct({
   /** Total this count; bucket counts double-count sessions spanning days or models. */
   distinctSessions: NonNegativeInt,
   message: Schema.NullOr(TrimmedNonEmptyString),
+  /**
+   * Provider instances (accounts) whose settings resolve to this source. One id attributes its
+   * usage to that account; several share one directory and cannot be split. Absent from older
+   * servers and from sources no instance claims.
+   */
+  instanceIds: Schema.optionalKey(Schema.Array(ProviderInstanceId)),
   /** Cached response during refresh; repeat with awaitRefresh for fresh data. */
   refreshing: Schema.optionalKey(Schema.Literal(true)),
 });
