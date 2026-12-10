@@ -376,7 +376,7 @@ function ModelChip(props: { readonly threadRef: ScopedThreadRef; readonly compac
           ellipsizeMode="tail"
           layout={{ flexShrink: 1 }}
         >
-          {summary.effortLabel ? `${summary.label} · ${summary.effortLabel}` : summary.label}
+          {[summary.label, summary.effortLabel, summary.accountLabel].filter(Boolean).join(" · ")}
         </Text>
       )}
       <Icon name="chevron.down" size={10} color={theme.secondary} />
