@@ -121,6 +121,7 @@ function openDatabase(): Promise<IDBDatabase> {
       reject(request.error);
     });
     request.addEventListener("blocked", () => {
+      database = undefined;
       reject(new Error("Chat background storage is blocked."));
     });
   }));
@@ -245,9 +246,22 @@ export function subscribeChatBackgroundImage(listener: () => void): () => void {
   if (listeners.size === 1) {
     if (typeof window !== "undefined") {
       const handlePageHide = () => revokeObjectUrl(snapshot.objectUrl);
+      const handlePageShow = (event: PageTransitionEvent) => {
+        if (!event.persisted || !snapshot.hasImage) return;
+        loadGeneration += 1;
+        activeLoad = null;
+        replaceSnapshot({
+          status: "loading",
+          hasImage: false,
+          objectUrl: null,
+        });
+        void ensureLoaded();
+      };
       window.addEventListener("pagehide", handlePageHide);
+      window.addEventListener("pageshow", handlePageShow);
       removePageHideListener = () => {
         window.removeEventListener("pagehide", handlePageHide);
+        window.removeEventListener("pageshow", handlePageShow);
       };
     }
     void ensureLoaded();
@@ -305,7 +319,7 @@ export async function saveChatBackgroundImage(file: File): Promise<SaveChatBackg
   loadGeneration += 1;
   activeLoad = null;
   if (listeners.size === 0) {
-    snapshot = EMPTY_SNAPSHOT;
+    releaseActiveResources();
     return { ok: true };
   }
   const objectUrl = createObjectUrl(blob);
