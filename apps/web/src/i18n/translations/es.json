@@ -6875,8 +6875,16 @@
   "9db16884c1c9d324": "Atrás",
   "480646ceb98c7163": "Cerrar",
   "30c73ff7ef6c9354": "Ir al grupo",
-  "994a0b6f18a4d6c6": "1 hilo",
-  "b1fbd3b63e44a0b0": [["count"], " hilos"],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hilo"],
+        "other": [["count"], " hilos"]
+      }
+    ]
+  ],
   "65be55ab7a5695a0": "Experimentos",
   "eca7fb8fabb3f11b": "Abrir Labs: Grupos de hilos",
   "45014e3cbb09805a": "Administra los grupos de hilos en Configuración → Labs",
