@@ -1,5 +1,6 @@
 import {
   normalizeProviderAccentColor,
+  resolveProviderAccountLabel,
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
 } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -46,6 +47,8 @@ export type ModelOption = {
   readonly providerBadge?: {
     readonly displayName: string;
     readonly accentColor?: string;
+    /** Instance name and signed-in identity, when they say more than the provider name. */
+    readonly accountLabel?: string;
     readonly showBadge: boolean;
   };
   readonly isDefault: boolean;
@@ -433,6 +436,7 @@ function computeModelOptions(
     const accentColor = normalizeProviderAccentColor(
       snapshot?.accentColor ?? instance?.accentColor,
     );
+    const accountLabel = snapshot ? resolveProviderAccountLabel(snapshot) : undefined;
     return {
       displayName: resolveProviderInstanceDisplayName({
         instanceId,
@@ -440,6 +444,7 @@ function computeModelOptions(
         displayName: snapshot?.displayName ?? instance?.displayName,
       }),
       ...(accentColor ? { accentColor } : {}),
+      ...(accountLabel ? { accountLabel } : {}),
       showBadge: shouldShowInstanceBadge(
         {
           driverKind: driver,
