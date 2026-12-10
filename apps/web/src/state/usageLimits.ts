@@ -9,6 +9,7 @@ import { environmentPresentations } from "./presentation";
  * Value-stable projection of subscription usage limits across connected environments.
  * Reads only pushed provider statuses (no RPC polling) and keeps object identity across
  * `checkedAt`-only polls so always-mounted surfaces (like UsageStrip) do not re-render.
+ * Value equality covers the fields rendered by UsageStrip and UsagePopover.
  */
 export const environmentUsageLimitsAtom = Atom.make((get): readonly LimitAccount[] => {
   const presentations = get(environmentPresentations.presentationsWithProvidersAtom);
