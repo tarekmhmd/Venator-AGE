@@ -9471,8 +9471,8 @@
   ],
   "c54cc9c75db9dc58": "Aprueba solo un inicio de sesión que acabes de iniciar.",
   "e9f4b93c4ec30453": "Código de inicio de sesión",
-  "33194f3e1b80f838": [
-    "Obtén uno en Usar T3 Code en otra app (MCP), Ajustes → Compartir y acceso, o con",
+  "b8844540eee44cc6": [
+    "Obtén uno en Usar VENATOR en otra app (MCP), Ajustes → Compartir y acceso, o con",
     " ",
     {
       "t": "code",
@@ -13147,7 +13147,6 @@
   "d10b9053652c352a": "App",
   "e97ae06dbdd1bb66": "Acceso",
   "11940688ec3a7047": "Conectar",
-  "c239ef746faef305": "Usar T3 Code en otra app (MCP)",
   "f5ccb1b5c018dcf4": "Conéctate primero a un entorno.",
   "035b7343f23df8b2": "T3 Connect no está disponible en esta compilación.",
   "3086b6040d9dca6a": "¿Qué puede hacer la app?",
@@ -18139,7 +18138,7 @@
       "c": "Más información"
     }
   ],
-  "b98758fde5f1896b": "Alertas del sistema cuando un hilo termina, falla o necesita una respuesta o aprobación. Se aplica a este dispositivo mientras T3 Code está abierto.",
+  "78e001cb1421d09c": "Alertas del sistema cuando un hilo termina, falla o necesita una respuesta o aprobación. Se aplica a este dispositivo mientras VENATOR está abierto.",
   "8f3543ce0f2efc8f": "Las notificaciones requieren un navegador compatible con HTTPS, o la app de escritorio. Solo sonido sigue disponible.",
   "ef17f1556922239b": "Las notificaciones no están disponibles en este navegador. Solo sonido sigue disponible.",
   "9ee6f063bf6f5ed6": "Permite las notificaciones en los ajustes del navegador o del sistema y vuelve a elegir esta opción. Solo sonido sigue disponible.",
