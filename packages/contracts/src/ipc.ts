@@ -1148,6 +1148,12 @@ export interface DesktopBridge {
   onNotificationBadgeClear: (listener: () => void) => () => void;
   onTrackpadScrollBegin: (listener: () => void) => () => void;
   onTrackpadScrollEnd: (listener: () => void) => () => void;
+  /** Opens an independent additional app window; the backend and its services stay shared. */
+  openNewWindow?: () => Promise<{ windowId: number }>;
+  /** Lists the open app windows. */
+  listWindows?: () => Promise<ReadonlyArray<{ id: number; title: string; focused: boolean }>>;
+  /** Raises the open app window with this id; resolves false when no such window exists. */
+  focusWindow?: (windowId: number) => Promise<boolean>;
   /**
    * Renderer `window.focus()` cannot raise an Electron window, and on Wayland
    * only the main process can spend a notification click's activation token.
