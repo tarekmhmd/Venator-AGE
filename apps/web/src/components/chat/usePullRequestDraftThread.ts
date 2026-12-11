@@ -1,3 +1,4 @@
+import { windowScopedDraftKey } from "~/lib/windowIdentity";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -75,9 +76,8 @@ export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
       throw new Error(m(msg("No active project is available for this pull request.")));
     }
     const activeProjectRef = scopeProjectRef(activeProject.environmentId, activeProject.id);
-    const logicalProjectKey = deriveLogicalProjectKeyFromSettings(
-      activeProject,
-      projectGroupingSettings,
+    const logicalProjectKey = windowScopedDraftKey(
+      deriveLogicalProjectKeyFromSettings(activeProject, projectGroupingSettings),
     );
     const storedDraftSession = getDraftSessionByLogicalProjectKey(logicalProjectKey);
     if (storedDraftSession) {
