@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { DEFAULT_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -256,7 +257,7 @@ const pressPasteAsText = (
 
 describe("DesktopApplicationMenu", () => {
   it.effect.each(["darwin", "linux", "win32"] as const)(
-    "adds a File > New Window item with CmdOrCtrl+Shift+N on %s that opens a window",
+    "adds a File > New Window item with CmdOrCtrl+Alt+Shift+N on %s that opens a window",
     (platform) =>
       Effect.gen(function* () {
         const selectedAction = yield* Deferred.make<string>();
@@ -274,17 +275,22 @@ describe("DesktopApplicationMenu", () => {
         const newWindows = fileMenu.submenu.filter((item) => item.label === "New Window");
         assert.lengthOf(newWindows, 1);
         const newWindow = newWindows[0]!;
-        assert.equal(newWindow.accelerator, "CmdOrCtrl+Shift+N");
+        assert.equal(newWindow.accelerator, "CmdOrCtrl+Alt+Shift+N");
         if (typeof newWindow.click !== "function") {
           throw new Error("Expected New Window menu item to have a click handler.");
         }
         // The accelerator must be unique so it never shadows another command.
         const accelerators = template.flatMap((item) =>
           Array.isArray(item.submenu)
-            ? item.submenu.filter((sub) => sub.accelerator === "CmdOrCtrl+Shift+N")
+            ? item.submenu.filter((sub) => sub.accelerator === "CmdOrCtrl+Alt+Shift+N")
             : [],
         );
         assert.lengthOf(accelerators, 1);
+        // A native menu accelerator wins over the renderer's keybindings, so it must not reuse one.
+        const asKeybinding = String(newWindow.accelerator)
+          .toLowerCase()
+          .replace("cmdorctrl", "mod");
+        assert.isUndefined(DEFAULT_KEYBINDINGS.find((rule) => rule.key === asKeybinding));
 
         assert.isFalse(yield* Deferred.isDone(selectedAction));
         newWindow.click({} as Electron.MenuItem, {} as Electron.BrowserWindow, {} as KeyboardEvent);
