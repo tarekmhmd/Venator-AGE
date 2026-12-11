@@ -12,7 +12,7 @@ const { startDrag, getFileIcon } = vi.hoisted(() => ({
 vi.mock("electron", () => ({ app: { getFileIcon } }));
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
-import * as ElectronWindow from "../../electron/ElectronWindow.ts";
+import { registerWindowSender } from "../WindowRegistry.ts";
 import { startFileDrag } from "./fileDrag.ts";
 
 it.effect("only drags existing absolute paths from the host environment and app window", () =>
@@ -32,10 +32,16 @@ it.effect("only drags existing absolute paths from the host environment and app 
           stateDir,
           platform,
         } as DesktopEnvironment.DesktopEnvironment["Service"]),
-        Effect.provideService(ElectronWindow.ElectronWindow, {
-          main: Effect.succeedSome({ webContents: { id: 1, startDrag } }),
-        } as unknown as ElectronWindow.ElectronWindow["Service"]),
       );
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        registerWindowSender({
+          isDestroyed: () => false,
+          webContents: { id: 1, startDrag },
+        } as unknown as Electron.BrowserWindow),
+      ),
+      (unregister) => Effect.sync(unregister),
+    );
     assert.isFalse(yield* run("remote", filePath));
     assert.isFalse(yield* run("host", "relative.txt"));
     assert.isFalse(yield* run("host", `${filePath}:12`));
