@@ -132,4 +132,35 @@ describe("sidebar toggle shortcut", () => {
       );
     }
   });
+
+  it("keeps the collapsed sidebar's restore handle off the rail", async () => {
+    await page.viewport(1280, 800);
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    await using screen = await render(
+      <AppSidebarLayout>
+        <div />
+      </AppSidebarLayout>,
+    );
+
+    const wrapper = screen.container.querySelector('[data-slot="sidebar-wrapper"]')!;
+    if (wrapper.getAttribute("data-sidebar-state") !== "collapsed") {
+      await userEvent.click(
+        screen.container.querySelector<HTMLElement>('[data-sidebar="trigger"]')!,
+      );
+    }
+    await vi.waitFor(() => expect(wrapper.getAttribute("data-sidebar-state")).toBe("collapsed"));
+
+    const rail = screen.container.querySelector<HTMLElement>("[data-customization-rail]")!;
+    const handle = await vi.waitFor(() => {
+      const found = screen.container.querySelector<HTMLElement>(
+        '[data-slot="sidebar-restore-edge"]',
+      );
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    // The handle sits over the window's left edge; it must start after the rail, not on it.
+    expect(handle.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      rail.getBoundingClientRect().right,
+    );
+  });
 });
