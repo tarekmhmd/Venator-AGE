@@ -67,8 +67,11 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { CustomizationRail } from "./CustomizationRail";
+import { ImportThreadsDialogHost } from "./ImportThreadsDialog";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
+const CUSTOMIZATION_RAIL_WIDTH = "2.75rem";
 
 function subscribeToViewportWidth(onChange: () => void): () => void {
   window.addEventListener("resize", onChange);
@@ -467,10 +470,24 @@ export function AppSidebarLayout({
       ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET }
       : {}
   ) as CSSProperties;
+  const hasDesktopRail = showSidebar && viewportWidth >= 640;
+  const sidebarLayoutStyle = {
+    "--customization-rail-width": hasDesktopRail ? CUSTOMIZATION_RAIL_WIDTH : "0px",
+  } as CSSProperties;
+  const workspaceControlsStyle = hasDesktopRail
+    ? ({
+        "--workspace-controls-left":
+          isMacosDesktop && !isWindowFullscreen
+            ? `calc(${MACOS_TRAFFIC_LIGHTS_LEFT_INSET} + var(--customization-rail-width))`
+            : "calc(var(--workspace-controls-left-base, 0.625rem) + var(--customization-rail-width))",
+      } as CSSProperties)
+    : ({} as CSSProperties);
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
+    ...sidebarLayoutStyle,
     ...windowControlsInsetStyle,
+    ...workspaceControlsStyle,
   } as CSSProperties;
 
   return (
@@ -481,6 +498,7 @@ export function AppSidebarLayout({
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
+        {showSidebar ? <CustomizationRail /> : null}
         {showSidebar ? (
           <>
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
@@ -510,6 +528,7 @@ export function AppSidebarLayout({
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
+        <ImportThreadsDialogHost />
         <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
