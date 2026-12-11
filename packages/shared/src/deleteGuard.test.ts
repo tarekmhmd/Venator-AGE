@@ -606,4 +606,37 @@ describe("deleteGuard.classifyDeleteCommand", () => {
       expect(result.kind).toBe("deny");
     });
   });
+
+  describe("agent-owned scratch roots for helper scripts", () => {
+    const scratch = ["/agent/scratch"];
+    const run = (command: string, scriptRoots: ReadonlyArray<string> | undefined = scratch) =>
+      classifyDeleteCommand({ ...POSIX_CTX, command, scriptRoots }).kind;
+
+    it("lets a script run from the agent's scratch area", () => {
+      expect(run("node /agent/scratch/merge.mjs")).not.toBe("deny");
+      expect(run("python3 /agent/scratch/tool/run.py --x 1")).not.toBe("deny");
+    });
+
+    it("still refuses that script when no scratch root is granted", () => {
+      expect(run("node /agent/scratch/merge.mjs", [])).toBe("deny");
+    });
+
+    it("still refuses a script outside both the workspace and the scratch roots", () => {
+      expect(run("node /elsewhere/merge.mjs")).toBe("deny");
+      expect(run("node /agent/scratch-other/merge.mjs")).toBe("deny");
+    });
+
+    it("does not let a traversal escape the scratch root", () => {
+      expect(run("node /agent/scratch/../elsewhere/merge.mjs")).toBe("deny");
+    });
+
+    it("does not extend delete permission to the scratch area", () => {
+      expect(run("rm -rf /agent/scratch/data")).toBe("deny");
+    });
+
+    it("ignores a scratch root that is a drive root or contains the home directory", () => {
+      expect(run("node /etc/x.js", ["/"])).toBe("deny");
+      expect(run("node /home/alice/x.js", ["/home"])).toBe("deny");
+    });
+  });
 });
