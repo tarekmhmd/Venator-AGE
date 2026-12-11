@@ -487,6 +487,7 @@ export const make = Effect.gen(function* () {
   // Every live main VENATOR window, in creation order. Electron's `window.id` identifies each.
   const openWindows = new Set<Electron.BrowserWindow>();
   let lastFocusedWindow: Electron.BrowserWindow | undefined;
+  let previewHostWindow: Electron.BrowserWindow | undefined;
   const liveWindows = () => Array.from(openWindows).filter((window) => !window.isDestroyed());
   // All main windows share one session, which has a single `onBeforeSendHeaders` slot, so one
   // listener dispatches to each window's own header policy by renderer.
@@ -773,7 +774,10 @@ export const make = Effect.gen(function* () {
     );
     if (!secondary) flushMainWindowBounds = flushBoundsPersist;
 
-    if (!secondary) yield* previewManager.setMainWindow(window);
+    if (!secondary) {
+      previewHostWindow = window;
+      yield* previewManager.setMainWindow(window);
+    }
     if (yield* Ref.get(desktopState.quitting)) {
       yield* electronWindow.destroyAll;
       return Option.none();
@@ -1327,20 +1331,32 @@ export const make = Effect.gen(function* () {
       clearBoundsPersist();
       detachRemoteRequestHeaders();
       // Closing one window leaves the others running; the most recent survivor becomes main.
+      const wasPreviewHost = previewHostWindow === window;
+      if (wasPreviewHost) previewHostWindow = undefined;
       void runPromise(
         electronWindow.clearMain(Option.some(window)).pipe(
           Effect.andThen(electronWindow.main),
           Effect.flatMap((main) => {
-            if (Option.isSome(main)) return Effect.void;
             const remaining = liveWindows();
             const next =
               lastFocusedWindow !== undefined && !lastFocusedWindow.isDestroyed()
                 ? lastFocusedWindow
                 : remaining[remaining.length - 1];
-            if (next === undefined) return Effect.void;
+            const survivor = Option.isSome(main) ? main.value : next;
+            // The preview manager follows the window it was bound to, not window focus: a
+            // focused survivor can already be main while recording and PiP still need a host.
+            const rebindPreview =
+              wasPreviewHost && survivor !== undefined && previewHostWindow === undefined
+                ? Effect.sync(() => {
+                    previewHostWindow = survivor;
+                  }).pipe(Effect.andThen(previewManager.setMainWindow(survivor)))
+                : Effect.void;
+            if (Option.isSome(main) || next === undefined) {
+              return rebindPreview.pipe(Effect.ignoreCause);
+            }
             return electronWindow
               .setMain(next)
-              .pipe(Effect.andThen(previewManager.setMainWindow(next)), Effect.ignoreCause);
+              .pipe(Effect.andThen(rebindPreview), Effect.ignoreCause);
           }),
         ),
       );
