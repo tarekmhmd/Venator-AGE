@@ -27,6 +27,7 @@ import {
   ChevronDownIcon,
   CircleCheckIcon,
   EllipsisIcon,
+  ListTreeIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
@@ -307,6 +308,7 @@ export function SidebarThreadGroup(props: {
         <ChevronDownIcon
           className={cn("size-3 shrink-0 text-icon-muted", collapsed && "-rotate-90")}
         />
+        <ListTreeIcon className="size-3.5 shrink-0 text-icon-muted" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate">{group.name}</span>
         {dot ? (
           <span
