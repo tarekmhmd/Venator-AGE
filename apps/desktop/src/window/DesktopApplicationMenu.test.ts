@@ -118,6 +118,9 @@ const layerDesktopWindow = (selectedAction: Deferred.Deferred<string>) =>
     runMainContentsCommand: (command) =>
       Deferred.succeed(selectedAction, `main-${command}`).pipe(Effect.asVoid),
     syncAppearance: Effect.void,
+    openNewWindow: Deferred.succeed(selectedAction, "new-window").pipe(Effect.as({ windowId: 2 })),
+    listWindows: Effect.succeed([]),
+    focusWindow: () => Effect.succeed(false),
   } satisfies DesktopWindow.DesktopWindow["Service"]);
 
 const layerElectronMenu = (
@@ -252,6 +255,42 @@ const pressPasteAsText = (
 };
 
 describe("DesktopApplicationMenu", () => {
+  it.effect.each(["darwin", "linux", "win32"] as const)(
+    "adds a File > New Window item with CmdOrCtrl+Shift+N on %s that opens a window",
+    (platform) =>
+      Effect.gen(function* () {
+        const selectedAction = yield* Deferred.make<string>();
+        const applicationMenuTemplate =
+          yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+
+        yield* configureMenu(selectedAction, applicationMenuTemplate, { platform });
+
+        const template = yield* Deferred.await(applicationMenuTemplate);
+        const fileMenu = template.find((item) => item.label === "File");
+        assert.isDefined(fileMenu);
+        if (!Array.isArray(fileMenu.submenu)) {
+          throw new Error("Expected File menu submenu to be an array.");
+        }
+        const newWindows = fileMenu.submenu.filter((item) => item.label === "New Window");
+        assert.lengthOf(newWindows, 1);
+        const newWindow = newWindows[0]!;
+        assert.equal(newWindow.accelerator, "CmdOrCtrl+Shift+N");
+        if (typeof newWindow.click !== "function") {
+          throw new Error("Expected New Window menu item to have a click handler.");
+        }
+        // The accelerator must be unique so it never shadows another command.
+        const accelerators = template.flatMap((item) =>
+          Array.isArray(item.submenu)
+            ? item.submenu.filter((sub) => sub.accelerator === "CmdOrCtrl+Shift+N")
+            : [],
+        );
+        assert.lengthOf(accelerators, 1);
+
+        assert.isFalse(yield* Deferred.isDone(selectedAction));
+        newWindow.click({} as Electron.MenuItem, {} as Electron.BrowserWindow, {} as KeyboardEvent);
+        assert.equal(yield* Deferred.await(selectedAction), "new-window");
+      }),
+  );
   it.effect.each(["linux"] as const)(
     "leaves the %s accelerator to Chromium instead of injecting a paste",
     (platform) =>
