@@ -43,7 +43,8 @@ import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { SNAP_SHOT_EVENT_CHANNEL } from "../ipc/channels.ts";
+import { MENU_ACTION_CHANNEL, SNAP_SHOT_EVENT_CHANNEL } from "../ipc/channels.ts";
+import { isRegisteredWindowSender } from "../ipc/WindowRegistry.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import {
@@ -65,12 +66,12 @@ const environmentInput = {
   runningUnderArm64Translation: false,
 } satisfies DesktopEnvironment.MakeDesktopEnvironmentInput;
 
-function makeFakeBrowserWindow() {
+function makeFakeBrowserWindow(id = 1) {
   const windowListeners = new Map<string, (...args: readonly unknown[]) => void>();
   const webContentsListeners = new Map<string, (...args: readonly unknown[]) => void>();
   let zoomLevel = 0;
   const webContents = {
-    id: 1,
+    id,
     session: {
       setPermissionRequestHandler: vi.fn(),
       availableSpellCheckerLanguages: ["en-GB", "en-US"],
@@ -112,6 +113,9 @@ function makeFakeBrowserWindow() {
   };
 
   const window = {
+    id,
+    getTitle: vi.fn(() => "VENATOR"),
+    isFocused: vi.fn(() => false),
     close: vi.fn(),
     focus: vi.fn(),
     getBackgroundColor: vi.fn(() => "#000000"),
@@ -144,7 +148,12 @@ function makeFakeBrowserWindow() {
 
   return {
     window: window as unknown as Electron.BrowserWindow,
+    close: window.close,
+    setBackgroundColor: window.setBackgroundColor,
+    setTitleBarOverlay: window.setTitleBarOverlay,
     getBounds: window.getBounds,
+    getTitle: window.getTitle,
+    isFocused: window.isFocused,
     getNormalBounds: window.getNormalBounds,
     isDestroyed: window.isDestroyed,
     isFullScreen: window.isFullScreen,
@@ -248,6 +257,7 @@ function layerTest(input: {
   readonly onPopupTemplate?: (input: ElectronMenu.ElectronMenuTemplateInput) => Effect.Effect<void>;
   readonly previewZoomReapplies?: number[];
   readonly onReveal?: (window: Electron.BrowserWindow) => void;
+  readonly windows?: ReadonlyArray<Electron.BrowserWindow>;
   readonly focusedWindow?: Electron.BrowserWindow;
   readonly fallbackWindow?: Electron.BrowserWindow;
   readonly platform?: NodeJS.Platform;
@@ -299,9 +309,9 @@ function layerTest(input: {
       Effect.sync(() => {
         input.createdWindowOptions?.push(options);
       }).pipe(
-        Effect.andThen(Ref.update(input.createCount, (count) => count + 1)),
-        Effect.andThen(input.onWindowCreate ?? Effect.void),
-        Effect.as(input.window),
+        Effect.andThen(Ref.updateAndGet(input.createCount, (count) => count + 1)),
+        Effect.tap(() => input.onWindowCreate ?? Effect.void),
+        Effect.map((count) => input.windows?.[count - 1] ?? input.window),
       ),
     main: Ref.get(input.mainWindow),
     currentMainOrFirst: Ref.get(input.mainWindow).pipe(
@@ -1037,5 +1047,275 @@ describe("DesktopWindow", () => {
           assert.equal(overlay.height, expectedHeight);
         }
       }),
+  );
+});
+
+describe("DesktopWindow multi-window", () => {
+  const settingsWithoutBackendWait = {
+    ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+    localEnvironmentEnabled: false,
+  };
+
+  const makeWindows = (count: number) =>
+    Array.from({ length: count }, (_, index) => makeFakeBrowserWindow(index + 1));
+
+  const closeFake = (fake: ReturnType<typeof makeFakeBrowserWindow>) => {
+    fake.isDestroyed.mockReturnValue(true);
+    fake.windowListeners.get("closed")?.();
+  };
+
+  it("cascades bounds from the reference window and wraps at the display edge", () => {
+    const displays = [{ x: 0, y: 0, width: 1920, height: 1080 }];
+    assert.deepEqual(
+      DesktopWindow.cascadeWindowBounds({ x: 100, y: 120, width: 1100, height: 780 }, displays),
+      { x: 130, y: 150, width: 1100, height: 780 },
+    );
+    // Shifting would push the window off the display: wrap back to the top-left instead.
+    assert.deepEqual(
+      DesktopWindow.cascadeWindowBounds({ x: 820, y: 300, width: 1100, height: 780 }, displays),
+      { x: 30, y: 30, width: 1100, height: 780 },
+    );
+  });
+
+  it.effect("opens a second and third independent secure window that cascade", () =>
+    Effect.gen(function* () {
+      const fakes = makeWindows(3);
+      fakes[1]!.getBounds.mockReturnValue({ x: 30, y: 30, width: 1100, height: 780 });
+      const createdWindowOptions: Array<Electron.BrowserWindowConstructorOptions> = [];
+      const layer = layerTest({
+        window: fakes[0]!.window,
+        windows: fakes.map((fake) => fake.window),
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        createdWindowOptions,
+        desktopSettings: settingsWithoutBackendWait,
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.createMain;
+        assert.deepEqual(yield* desktopWindow.openNewWindow, { windowId: 2 });
+        assert.deepEqual(yield* desktopWindow.openNewWindow, { windowId: 3 });
+
+        assert.equal(createdWindowOptions.length, 3);
+        assert.include(createdWindowOptions[1], { x: 30, y: 30, width: 1100, height: 780 });
+        assert.include(createdWindowOptions[2], { x: 60, y: 60, width: 1100, height: 780 });
+        for (const options of createdWindowOptions) {
+          assert.isTrue(options.webPreferences?.contextIsolation);
+          assert.isFalse(options.webPreferences?.nodeIntegration);
+          assert.isTrue(options.webPreferences?.sandbox);
+          assert.include(options.title, "VENATOR");
+        }
+        // Each additional window starts from its own id; the first keeps the plain app URL.
+        assert.isFalse(String(fakes[0]!.loadURL.mock.calls[0]?.[0]).includes("windowId"));
+        assert.include(String(fakes[1]!.loadURL.mock.calls[0]?.[0]), "windowId=2");
+        assert.include(String(fakes[2]!.loadURL.mock.calls[0]?.[0]), "windowId=3");
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("lists open windows and focuses a specific one", () =>
+    Effect.gen(function* () {
+      const fakes = makeWindows(3);
+      fakes[1]!.isFocused.mockReturnValue(true);
+      fakes[2]!.getTitle.mockReturnValue("Thread three");
+      const revealed: Electron.BrowserWindow[] = [];
+      const layer = layerTest({
+        window: fakes[0]!.window,
+        windows: fakes.map((fake) => fake.window),
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        desktopSettings: settingsWithoutBackendWait,
+        onReveal: (window) => revealed.push(window),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.createMain;
+        yield* desktopWindow.openNewWindow;
+        yield* desktopWindow.openNewWindow;
+
+        assert.deepEqual(yield* desktopWindow.listWindows, [
+          { id: 1, title: "VENATOR", focused: false },
+          { id: 2, title: "VENATOR", focused: true },
+          { id: 3, title: "Thread three", focused: false },
+        ]);
+
+        // A window that has not painted yet reveals itself once it is ready.
+        for (const fake of fakes) fake.windowListeners.get("ready-to-show")?.();
+        revealed.length = 0;
+        assert.isTrue(yield* desktopWindow.focusWindow(3));
+        assert.deepEqual(revealed, [fakes[2]!.window]);
+        // Unknown ids never reveal anything.
+        assert.isFalse(yield* desktopWindow.focusWindow(99));
+        assert.lengthOf(revealed, 1);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect(
+    "keeps remaining windows operational when one closes, and reopens after all close",
+    () =>
+      Effect.gen(function* () {
+        const fakes = makeWindows(5);
+        const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+        const layer = layerTest({
+          window: fakes[0]!.window,
+          windows: fakes.map((fake) => fake.window),
+          createCount: yield* Ref.make(0),
+          mainWindow,
+          desktopSettings: settingsWithoutBackendWait,
+        });
+
+        yield* Effect.gen(function* () {
+          const desktopWindow = yield* DesktopWindow.DesktopWindow;
+          yield* desktopWindow.createMain;
+          yield* desktopWindow.openNewWindow;
+          yield* desktopWindow.openNewWindow;
+
+          closeFake(fakes[1]!);
+          assert.deepEqual(
+            (yield* desktopWindow.listWindows).map((window) => window.id),
+            [1, 3],
+          );
+          // Closing a window never closes, destroys or tears down the others.
+          assert.equal(fakes[0]!.close.mock.calls.length, 0);
+          assert.equal(fakes[2]!.close.mock.calls.length, 0);
+          // A survivor stays the target for app-level actions.
+          const main = yield* Ref.get(mainWindow);
+          assert.isTrue(
+            Option.isSome(main) && [fakes[0]!.window, fakes[2]!.window].includes(main.value),
+          );
+          assert.deepEqual(yield* desktopWindow.openNewWindow, { windowId: 4 });
+
+          closeFake(fakes[0]!);
+          closeFake(fakes[2]!);
+          closeFake(fakes[3]!);
+          assert.deepEqual(yield* desktopWindow.listWindows, []);
+          assert.deepEqual(yield* Ref.get(mainWindow), Option.none());
+
+          // With every window closed, a new one comes back as the primary window.
+          assert.deepEqual(yield* desktopWindow.openNewWindow, { windowId: 5 });
+          assert.deepEqual(
+            (yield* desktopWindow.listWindows).map((window) => window.id),
+            [5],
+          );
+        }).pipe(Effect.provide(layer));
+      }),
+  );
+
+  it.effect("routes menu actions to the focused window and falls back after it closes", () =>
+    Effect.gen(function* () {
+      const fakes = makeWindows(3);
+      const layer = layerTest({
+        window: fakes[0]!.window,
+        windows: fakes.map((fake) => fake.window),
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        desktopSettings: settingsWithoutBackendWait,
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.createMain;
+        yield* desktopWindow.openNewWindow;
+        yield* desktopWindow.openNewWindow;
+
+        fakes[1]!.windowListeners.get("focus")?.();
+        yield* desktopWindow.dispatchMenuAction("open-settings", { reveal: false });
+        assert.deepEqual(fakes[1]!.send.mock.calls, [[MENU_ACTION_CHANNEL, "open-settings"]]);
+        assert.equal(fakes[0]!.send.mock.calls.length, 0);
+        assert.equal(fakes[2]!.send.mock.calls.length, 0);
+
+        fakes[0]!.windowListeners.get("focus")?.();
+        yield* desktopWindow.dispatchMenuAction("open-settings", { reveal: false });
+        assert.deepEqual(fakes[0]!.send.mock.calls, [[MENU_ACTION_CHANNEL, "open-settings"]]);
+
+        // The focused window closes: the next action lands on a surviving window.
+        closeFake(fakes[0]!);
+        yield* desktopWindow.dispatchMenuAction("open-settings", { reveal: false });
+        assert.equal(fakes[0]!.send.mock.calls.length, 1);
+        assert.equal(fakes[1]!.send.mock.calls.length + fakes[2]!.send.mock.calls.length, 2);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("syncs appearance across every open window", () =>
+    Effect.gen(function* () {
+      const fakes = makeWindows(3);
+      const layer = layerTest({
+        window: fakes[0]!.window,
+        windows: fakes.map((fake) => fake.window),
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        desktopSettings: settingsWithoutBackendWait,
+        platform: "linux",
+        appearanceWindows: fakes.map((fake) => ({ window: fake.window, titleBarOverlay: true })),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.createMain;
+        yield* desktopWindow.openNewWindow;
+        yield* desktopWindow.openNewWindow;
+        yield* desktopWindow.syncAppearance;
+      }).pipe(Effect.provide(layer));
+
+      for (const fake of fakes) {
+        assert.deepEqual(fake.setBackgroundColor.mock.calls, [["#ffffff"]]);
+        assert.equal(fake.setTitleBarOverlay.mock.calls.length, 1);
+      }
+    }),
+  );
+
+  it.effect("registers every window as a trusted IPC sender until it closes", () =>
+    Effect.gen(function* () {
+      const fakes = [makeFakeBrowserWindow(101), makeFakeBrowserWindow(102)];
+      const layer = layerTest({
+        window: fakes[0]!.window,
+        windows: fakes.map((fake) => fake.window),
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        desktopSettings: settingsWithoutBackendWait,
+      });
+      const registeredIds = [101, 102];
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.createMain;
+        yield* desktopWindow.openNewWindow;
+        for (const id of registeredIds) {
+          assert.isTrue(isRegisteredWindowSender({ sender: { id } }));
+        }
+        assert.isFalse(isRegisteredWindowSender({ sender: { id: 9999 } }));
+
+        closeFake(fakes[1]!);
+        assert.isFalse(isRegisteredWindowSender({ sender: { id: registeredIds[1]! } }));
+        assert.isTrue(isRegisteredWindowSender({ sender: { id: registeredIds[0]! } }));
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("does not open additional windows once quitting has started", () =>
+    Effect.gen(function* () {
+      const fakes = makeWindows(2);
+      const createCount = yield* Ref.make(0);
+      const layer = layerTest({
+        window: fakes[0]!.window,
+        windows: fakes.map((fake) => fake.window),
+        createCount,
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        desktopSettings: settingsWithoutBackendWait,
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.createMain;
+        yield* Ref.set((yield* DesktopState.DesktopState).quitting, true);
+        const exit = yield* Effect.exit(desktopWindow.openNewWindow);
+        assert.isTrue(Exit.isFailure(exit));
+        assert.equal(yield* Ref.get(createCount), 1);
+      }).pipe(Effect.provide(layer));
+    }),
   );
 });
