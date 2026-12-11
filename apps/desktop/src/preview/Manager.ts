@@ -67,6 +67,7 @@ import { msg } from "gt-i18n";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import { m } from "../i18n/messages.ts";
+import { findRegisteredWindow } from "../ipc/WindowRegistry.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import {
   MENU_ACTION_CHANNEL,
@@ -2010,12 +2011,13 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     }
     const wc = webContents.fromId(webContentsId);
     const mainWindow = yield* Ref.get(mainWindowRef);
-    if (
-      !wc ||
-      wc.isDestroyed() ||
-      wc.getType() !== "webview" ||
-      (Option.isSome(mainWindow) && wc.hostWebContents !== mainWindow.value.webContents)
-    ) {
+    // Any registered VENATOR window may host a webview, not only the first one; a host the app
+    // did not create is still refused.
+    const hostedByAppWindow =
+      Option.isNone(mainWindow) ||
+      wc?.hostWebContents === mainWindow.value.webContents ||
+      (wc?.hostWebContents != null && findRegisteredWindow(wc.hostWebContents.id) !== undefined);
+    if (!wc || wc.isDestroyed() || wc.getType() !== "webview" || !hostedByAppWindow) {
       return yield* new PreviewWebContentsNotFoundError({ tabId, webContentsId });
     }
     yield* rendererHistory.register(wc, { surface: "preview", tabId });
