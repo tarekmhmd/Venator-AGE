@@ -160,9 +160,22 @@ describe("DesktopAppIdentity", () => {
     ),
   );
 
-  it.effect.each([{ stage: "Beta", environment: {} }])(
+  it.effect.each([
+    {
+      stage: "Latest",
+      expectedRuntimeName: "VENATOR",
+      expectedApplicationName: "VENATOR",
+      environment: { appVersion: "1.0.0" },
+    },
+    {
+      stage: "Beta",
+      expectedRuntimeName: "VENATOR Beta",
+      expectedApplicationName: "VENATOR (Beta)",
+      environment: { appVersion: "0.1.15" },
+    },
+  ])(
     "uses a valid native User-Agent product name for $stage",
-    ({ stage, environment }) => {
+    ({ expectedRuntimeName, expectedApplicationName, environment }) => {
       const calls: ElectronAppCalls = {
         setAboutPanelOptions: [],
         setDockIcon: [],
@@ -176,9 +189,9 @@ describe("DesktopAppIdentity", () => {
 
           const runtimeName = calls.setName[0];
           assert.isDefined(runtimeName);
-          assert.equal(runtimeName, `VENATOR ${stage}`);
+          assert.equal(runtimeName, expectedRuntimeName);
           assert.match(runtimeName.replaceAll(" ", ""), /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/);
-          assert.equal(calls.setAboutPanelOptions[0]?.applicationName, `VENATOR (${stage})`);
+          assert.equal(calls.setAboutPanelOptions[0]?.applicationName, expectedApplicationName);
         }),
         { calls, environment },
       );
