@@ -35,9 +35,10 @@ const SIDE_CHAT_PANE_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "layout.ide",
   "layout.chat",
 ]);
-/** A side chat's own commands, run from anywhere in its pane: its find and its queue. */
+/** A side chat's own commands, run from anywhere in its pane: its find, copy, and queue. */
 const SIDE_CHAT_OWN_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "chat.find",
+  "thread.copyReference",
   "thread.steerQueuedMessage",
   "thread.editQueuedMessage",
 ]);
