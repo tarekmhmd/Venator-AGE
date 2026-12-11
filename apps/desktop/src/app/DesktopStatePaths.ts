@@ -14,10 +14,13 @@ export function resolveDesktopBaseDir(input: {
   readonly homeDirectory: string;
   readonly joinPath: JoinPath;
   readonly t3Home: Option.Option<string>;
+  readonly venatorHome?: Option.Option<string>;
 }): string {
-  return Option.getOrElse(normalizeConfiguredBaseDir(input.t3Home), () =>
-    input.joinPath(input.homeDirectory, ".t3"),
+  const configured = Option.orElse(
+    normalizeConfiguredBaseDir(input.venatorHome ?? Option.none()),
+    () => normalizeConfiguredBaseDir(input.t3Home),
   );
+  return Option.getOrElse(configured, () => input.joinPath(input.homeDirectory, ".venator"));
 }
 
 export function resolveDesktopStateDir(input: {
@@ -25,8 +28,12 @@ export function resolveDesktopStateDir(input: {
   readonly isDevelopment: boolean;
   readonly joinPath: JoinPath;
   readonly t3Home: Option.Option<string>;
+  readonly venatorHome?: Option.Option<string>;
 }): string {
-  const useDevSubdir =
-    input.isDevelopment && Option.isNone(normalizeConfiguredBaseDir(input.t3Home));
+  const configured = Option.orElse(
+    normalizeConfiguredBaseDir(input.venatorHome ?? Option.none()),
+    () => normalizeConfiguredBaseDir(input.t3Home),
+  );
+  const useDevSubdir = input.isDevelopment && Option.isNone(configured);
   return input.joinPath(input.baseDir, useDevSubdir ? "dev" : "userdata");
 }
