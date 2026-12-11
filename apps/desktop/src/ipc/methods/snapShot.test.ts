@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as ElectronDialog from "../../electron/ElectronDialog.ts";
+import { registerWindowSender } from "../WindowRegistry.ts";
 import * as DesktopSnapShot from "../../snapShot/DesktopSnapShot.ts";
 import { previewSnapShotConfig, applySnapShotConfig } from "./snapShot.ts";
 
@@ -21,6 +22,15 @@ describe("window capture IPC", () => {
   it.effect("requires a trusted renderer for both config read and write approval", () => {
     const calls: string[] = [];
     return Effect.gen(function* () {
+      yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          registerWindowSender({
+            isDestroyed: () => false,
+            webContents: { id: 7 },
+          } as unknown as Electron.BrowserWindow),
+        ),
+        (unregister) => Effect.sync(unregister),
+      );
       const request = { operation: "install" as const, chooseFile: false };
       const untrustedRead = yield* Effect.exit(
         previewSnapShotConfig.handler(request, { sender: { id: 8 } }),
