@@ -625,6 +625,11 @@ export interface AcpAdapterV2Flavor {
     policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
     request: EffectAcpSchema.RequestPermissionRequest,
   ) => AcpPermissionDisposition;
+  /**
+   * Folders this agent writes its own helper scripts to. The delete guard lets a script run from
+   * them as well as from the thread's folders; it never lets anything be deleted from them.
+   */
+  readonly agentScratchRoots?: () => ReadonlyArray<string>;
   readonly approvalOptions?: (
     request: EffectAcpSchema.RequestPermissionRequest,
   ) => ReadonlyArray<ProviderApprovalOption>;
@@ -9166,7 +9171,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 policyDisposition !== "deny" &&
                 acpCommandIsGuardedDelete(
                   policy,
-                  { command: acpTerminalCommand(request), cwd: request.cwd },
+                  {
+                    command: acpTerminalCommand(request),
+                    cwd: request.cwd,
+                    scriptRoots: flavor.agentScratchRoots?.(),
+                  },
                   hostPlatform,
                 );
               const disposition = guardedDelete ? "ask" : policyDisposition;
@@ -9390,7 +9399,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 );
                 // Deletes outside the thread's folders reach the user, like Claude's delete guard.
                 return disposition === "allow" &&
-                  acpRequestIsGuardedDelete(policy, request, hostPlatform)
+                  acpRequestIsGuardedDelete(
+                    policy,
+                    request,
+                    hostPlatform,
+                    flavor.agentScratchRoots?.(),
+                  )
                   ? "ask"
                   : disposition;
               };
