@@ -12,6 +12,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
 import { routineSpan } from "@t3tools/shared/observability";
+import { protectWindowsSecret, unprotectWindowsSecret } from "./WindowsDpapi.ts";
 
 const secretStoreErrorContext = {
   resource: Schema.String,
@@ -191,25 +192,35 @@ export const make = Effect.gen(function* () {
   const isMissingOrNonEmpty = (secret: Option.Option<Uint8Array>) =>
     Option.isNone(secret) || secret.value.byteLength > 0;
 
-  const get: ServerSecretStore["Service"]["get"] = (name) =>
-    resolveSecretPath(name).pipe(
-      Effect.flatMap((secretPath) =>
-        fileSystem.readFile(secretPath).pipe(
-          Effect.map((bytes) => Option.some(Uint8Array.from(bytes))),
-          Effect.catch((cause) =>
-            cause.reason._tag === "NotFound"
-              ? Effect.succeedNone
-              : Effect.fail(
-                  new SecretStoreReadError({
-                    resource: `secret ${name}`,
-                    cause,
-                  }),
-                ),
-          ),
-        ),
+  const get: ServerSecretStore["Service"]["get"] = Effect.fn("ServerSecretStore.get")(function* (
+    name: string,
+  ) {
+    yield* Effect.annotateCurrentSpan(routineSpan);
+    const secretPath = yield* resolveSecretPath(name);
+    const raw = yield* fileSystem.readFile(secretPath).pipe(
+      Effect.map((bytes) => Option.some(Uint8Array.from(bytes))),
+      Effect.catch((cause) =>
+        cause.reason._tag === "NotFound"
+          ? Effect.succeedNone
+          : Effect.fail(
+              new SecretStoreReadError({
+                resource: `secret ${name}`,
+                cause,
+              }),
+            ),
       ),
-      Effect.withSpan("ServerSecretStore.get", { attributes: routineSpan }),
     );
+    if (Option.isNone(raw)) return Option.none<Uint8Array>();
+    const decoded = yield* Effect.try({
+      try: () => unprotectWindowsSecret(raw.value),
+      catch: (cause) =>
+        new SecretStoreDecodeError({
+          resource: `secret ${name}`,
+          cause,
+        }),
+    });
+    return Option.some(decoded);
+  });
 
   const set: ServerSecretStore["Service"]["set"] = (name, value) =>
     resolveSecretPath(name).pipe(
@@ -218,37 +229,48 @@ export const make = Effect.gen(function* () {
     );
 
   const setAt = (name: string, secretPath: string, value: Uint8Array) =>
-    crypto.uuidV4().pipe(
-      Effect.mapError(
-        (cause) =>
-          new SecretStoreTemporaryPathError({
-            resource: `secret ${name}`,
-            cause,
-          }),
-      ),
-      Effect.flatMap((uuid) => {
-        const tempPath = `${secretPath}.${uuid}.tmp`;
-        return Effect.gen(function* () {
-          yield* fileSystem.writeFile(tempPath, value);
-          yield* fileSystem.chmod(tempPath, 0o600);
-          yield* fileSystem.rename(tempPath, secretPath);
-          yield* fileSystem.chmod(secretPath, 0o600);
-        }).pipe(
-          Effect.catch((cause) =>
-            fileSystem.remove(tempPath).pipe(
-              Effect.ignore,
-              Effect.flatMap(() =>
-                Effect.fail(
-                  new SecretStorePersistError({
-                    resource: `secret ${name}`,
-                    cause,
-                  }),
+    Effect.try({
+      try: () => protectWindowsSecret(value),
+      catch: (cause) =>
+        new SecretStoreEncodeError({
+          resource: `secret ${name}`,
+          cause,
+        }),
+    }).pipe(
+      Effect.flatMap((persisted) =>
+        crypto.uuidV4().pipe(
+          Effect.mapError(
+            (cause) =>
+              new SecretStoreTemporaryPathError({
+                resource: `secret ${name}`,
+                cause,
+              }),
+          ),
+          Effect.flatMap((uuid) => {
+            const tempPath = `${secretPath}.${uuid}.tmp`;
+            return Effect.gen(function* () {
+              yield* fileSystem.writeFile(tempPath, persisted);
+              yield* fileSystem.chmod(tempPath, 0o600);
+              yield* fileSystem.rename(tempPath, secretPath);
+              yield* fileSystem.chmod(secretPath, 0o600);
+            }).pipe(
+              Effect.catch((cause) =>
+                fileSystem.remove(tempPath).pipe(
+                  Effect.ignore,
+                  Effect.flatMap(() =>
+                    Effect.fail(
+                      new SecretStorePersistError({
+                        resource: `secret ${name}`,
+                        cause,
+                      }),
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-        );
-      }),
+            );
+          }),
+        ),
+      ),
     );
 
   // `link` publishes the fully written temp file under the final name, or fails with
@@ -257,37 +279,48 @@ export const make = Effect.gen(function* () {
     resolveSecretPath(name).pipe(Effect.flatMap((secretPath) => createAt(name, secretPath, value)));
 
   const createAt = (name: string, secretPath: string, value: Uint8Array) =>
-    crypto.uuidV4().pipe(
-      Effect.mapError(
-        (cause) =>
-          new SecretStoreTemporaryPathError({
-            resource: `secret ${name}`,
-            cause,
-          }),
-      ),
-      Effect.flatMap((uuid) => {
-        const tempPath = `${secretPath}.${uuid}.tmp`;
-        return Effect.gen(function* () {
-          yield* Effect.scoped(
-            Effect.gen(function* () {
-              const file = yield* fileSystem.open(tempPath, { flag: "wx", mode: 0o600 });
-              yield* file.writeAll(value);
-              yield* file.sync;
-            }),
-          );
-          yield* fileSystem.chmod(tempPath, 0o600);
-          yield* fileSystem.link(tempPath, secretPath);
-        }).pipe(
-          Effect.ensuring(fileSystem.remove(tempPath).pipe(Effect.ignore)),
+    Effect.try({
+      try: () => protectWindowsSecret(value),
+      catch: (cause) =>
+        new SecretStoreEncodeError({
+          resource: `secret ${name}`,
+          cause,
+        }),
+    }).pipe(
+      Effect.flatMap((persisted) =>
+        crypto.uuidV4().pipe(
           Effect.mapError(
             (cause) =>
-              new SecretStorePersistError({
+              new SecretStoreTemporaryPathError({
                 resource: `secret ${name}`,
                 cause,
               }),
           ),
-        );
-      }),
+          Effect.flatMap((uuid) => {
+            const tempPath = `${secretPath}.${uuid}.tmp`;
+            return Effect.gen(function* () {
+              yield* Effect.scoped(
+                Effect.gen(function* () {
+                  const file = yield* fileSystem.open(tempPath, { flag: "wx", mode: 0o600 });
+                  yield* file.writeAll(persisted);
+                  yield* file.sync;
+                }),
+              );
+              yield* fileSystem.chmod(tempPath, 0o600);
+              yield* fileSystem.link(tempPath, secretPath);
+            }).pipe(
+              Effect.ensuring(fileSystem.remove(tempPath).pipe(Effect.ignore)),
+              Effect.mapError(
+                (cause) =>
+                  new SecretStorePersistError({
+                    resource: `secret ${name}`,
+                    cause,
+                  }),
+              ),
+            );
+          }),
+        ),
+      ),
     );
 
   const getOrCreateRandom: ServerSecretStore["Service"]["getOrCreateRandom"] = (name, bytes) =>
