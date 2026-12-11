@@ -1,3 +1,4 @@
+import { windowScopedDraftKey } from "~/lib/windowIdentity";
 import { msg, useGT } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
@@ -553,7 +554,9 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
       carryFanoutSelections(currentDraft, target.environmentId);
       if (activeProjectIsScratch) {
         setLogicalProjectDraftThreadId(
-          deriveLogicalProjectKeyFromSettings(destination, projectGroupingSettings),
+          windowScopedDraftKey(
+            deriveLogicalProjectKeyFromSettings(destination, projectGroupingSettings),
+          ),
           projectRef,
           draftId,
           {
