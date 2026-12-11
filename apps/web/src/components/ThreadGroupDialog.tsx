@@ -19,6 +19,7 @@ import {
 import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { Button } from "./ui/button";
+import { Checkbox } from "./ui/checkbox";
 import {
   Dialog,
   DialogPopup,
@@ -109,8 +110,24 @@ function ThreadGroupDialog({ request }: { request: Request }) {
   const groups = [...threadGroups(all).values()].map((members) => members[0]!.group!);
   const [name, setName] = useState(request.kind === "rename" ? request.group.name : "");
   const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const setGroups = useSetThreadGroups();
   const removing = request.kind === "dissolve";
+  const threadKey = (thread: Thread) => `${thread.environmentId}:${thread.id}`;
+  // The sidebar header opens the dialog with no threads, so the user picks them here.
+  const choosingThreads = request.kind === "add" && request.threads.length === 0;
+  const addable = choosingThreads
+    ? all.filter(
+        (thread) =>
+          thread.group == null &&
+          thread.settledOverride !== "settled" &&
+          thread.snoozedUntil === null &&
+          readEnvironmentThreadGroupsEnabled(thread.environmentId),
+      )
+    : [];
+  const chosenThreads = choosingThreads
+    ? addable.filter((thread) => selected.has(threadKey(thread)))
+    : request.threads;
   // Typing an existing name joins that group. Two groups with one name are hard to tell apart.
   const namedGroup =
     request.kind === "add"
@@ -122,7 +139,7 @@ function ThreadGroupDialog({ request }: { request: Request }) {
     // A rename or ungroup covers every member, including threads a filter or the archive hides.
     const targets =
       request.kind === "add"
-        ? request.threads
+        ? chosenThreads
         : shells.filter((thread) => thread.group?.id === request.group.id);
     await setGroups(targets.map((thread) => ({ thread, group: target })));
     close();
@@ -138,6 +155,7 @@ function ThreadGroupDialog({ request }: { request: Request }) {
     if (busy) return;
     if (removing) return void apply(null);
     if (!name.trim()) return;
+    if (request.kind === "add" && chosenThreads.length === 0) return;
     void apply(
       request.kind === "rename"
         ? { id: request.group.id, name: name.trim() }
@@ -183,12 +201,48 @@ function ThreadGroupDialog({ request }: { request: Request }) {
                 onChange={(event) => setName(event.target.value)}
               />
             )}
+            {choosingThreads ? (
+              <div className="flex flex-col gap-1">
+                {addable.length > 0 ? (
+                  <ul
+                    aria-label={gt`Ungrouped threads`}
+                    className="max-h-56 overflow-y-auto rounded-md border p-1"
+                  >
+                    {addable.map((thread) => {
+                      const key = threadKey(thread);
+                      return (
+                        <li key={key}>
+                          <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent">
+                            <Checkbox
+                              checked={selected.has(key)}
+                              onCheckedChange={(checked) =>
+                                setSelected((previous) => {
+                                  const next = new Set(previous);
+                                  if (checked) next.add(key);
+                                  else next.delete(key);
+                                  return next;
+                                })
+                              }
+                            />
+                            <span className="min-w-0 flex-1 truncate">{thread.title}</span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    <T>No ungrouped threads</T>
+                  </p>
+                )}
+              </div>
+            ) : null}
             {request.kind === "add" && groups.length > 0 ? (
               <div className="mt-3 flex flex-col">
                 {groups
                   .filter(
                     (g) =>
-                      request.threads.some((t) => t.group?.id !== g.id) &&
+                      chosenThreads.some((t) => t.group?.id !== g.id) &&
                       g.name.toLowerCase().includes(name.trim().toLowerCase()),
                   )
                   .map((g) => (
@@ -210,7 +264,14 @@ function ThreadGroupDialog({ request }: { request: Request }) {
             <Button type="button" variant="outline" disabled={busy} onClick={close}>
               <T>Cancel</T>
             </Button>
-            <Button type="submit" disabled={busy || (!removing && !name.trim())}>
+            <Button
+              type="submit"
+              disabled={
+                busy ||
+                (!removing && !name.trim()) ||
+                (request.kind === "add" && chosenThreads.length === 0)
+              }
+            >
               {removing
                 ? title
                 : request.kind === "rename"
