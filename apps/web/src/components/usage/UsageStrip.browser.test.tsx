@@ -183,4 +183,56 @@ describe("UsageStrip + UsagePopover", () => {
     expect(trigger).not.toBeNull();
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(360);
   });
+
+  it("displays Gemini / Antigravity usage windows alongside Claude and Codex in the bottom bar", async () => {
+    const accounts: LimitAccount[] = [
+      ...sampleAccounts(),
+      {
+        key: "antigravity:gemini-acct-1",
+        driver: ProviderDriverKind.make("antigravity"),
+        displayName: "Gemini (Antigravity)",
+        email: "dev@example.com",
+        plan: "Pro",
+        accentColor: "#8c7bd1",
+        environments: [{ environmentId: EnvironmentId.make("env-1"), label: "Local" }],
+        sourceLabel: null,
+        redeem: null,
+        limits: {
+          checkedAt: "2026-12-10T16:00:00.000Z",
+          windows: [
+            {
+              id: "gemini-5h",
+              kind: "session",
+              label: "Gemini · 5-hour",
+              usedPercent: 25,
+              resetsAt: "2026-12-10T21:00:00.000Z",
+              windowDurationMins: 300,
+            },
+            {
+              id: "gemini-weekly",
+              kind: "weekly",
+              label: "Gemini · Weekly",
+              usedPercent: 10,
+              resetsAt: "2026-12-17T00:00:00.000Z",
+              windowDurationMins: 10080,
+            },
+          ],
+        },
+      },
+    ];
+    using _fixture = useUsageStripFixture(accounts);
+    await page.viewport(1280, 800);
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      usageLimitsShowUsed: false,
+      usagePopoverMode: "compact",
+    });
+
+    await using screen = await render(<UsageStrip />);
+    const trigger = screen.container.querySelector('[data-slot="usage-strip-trigger"]');
+    expect(trigger).not.toBeNull();
+    expect(trigger?.textContent).toContain("Gemini (Antigravity)");
+    expect(trigger?.textContent).toContain("75%");
+    expect(trigger?.textContent).toContain("90%");
+  });
 });
