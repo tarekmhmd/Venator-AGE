@@ -774,7 +774,7 @@ export const make = Effect.gen(function* () {
     );
     if (!secondary) flushMainWindowBounds = flushBoundsPersist;
 
-    if (!secondary) {
+    if (!secondary || previewHostWindow === undefined || previewHostWindow.isDestroyed()) {
       previewHostWindow = window;
       yield* previewManager.setMainWindow(window);
     }
@@ -1346,7 +1346,10 @@ export const make = Effect.gen(function* () {
             // The preview manager follows the window it was bound to, not window focus: a
             // focused survivor can already be main while recording and PiP still need a host.
             const rebindPreview =
-              wasPreviewHost && survivor !== undefined && previewHostWindow === undefined
+              wasPreviewHost &&
+              survivor !== undefined &&
+              !survivor.isDestroyed() &&
+              previewHostWindow === undefined
                 ? Effect.sync(() => {
                     previewHostWindow = survivor;
                   }).pipe(Effect.andThen(previewManager.setMainWindow(survivor)))
