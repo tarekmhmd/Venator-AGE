@@ -1860,7 +1860,10 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           // Tabs hosted by another window (a survivor that becomes main) keep their sessions.
           const hostedByClosedWindow = (tabId: string) => {
             const host = tabHostWebContentsIds.get(tabId);
-            return host === undefined || host === hostWebContentsId;
+            if (host === undefined || host === hostWebContentsId) return true;
+            // A host that is already gone (a closed secondary window) can no longer own sessions.
+            const liveHost = webContents.fromId(host);
+            return liveHost == null || liveHost.isDestroyed();
           };
           mainWindowCleanupFiber = runFork(
             Effect.all(
@@ -1947,6 +1950,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     if (!(yield* SynchronizedRef.get(tabsRef)).has(tabId)) return;
     clearPendingRecording(tabId);
     annotationSendEnabled.delete(tabId);
+    tabHostWebContentsIds.delete(tabId);
     yield* Effect.all(
       [
         cancelPickElement(tabId),
