@@ -1817,9 +1817,12 @@ function classifyDeleteCommandUnguarded(input: DeleteGuardInput): DeleteGuardRes
           offender: stepRaw,
         };
       }
-      const bases = [currentCwd, normalizedHookCwd, threadRoot].filter(
-        (base): base is string => base !== null && base !== undefined,
-      );
+      const bases =
+        currentCwd !== null && currentCwd !== undefined
+          ? [currentCwd]
+          : [normalizedHookCwd, threadRoot].filter(
+              (base): base is string => base !== null && base !== undefined,
+            );
       if (bases.length === 0) {
         return {
           kind: "deny",
