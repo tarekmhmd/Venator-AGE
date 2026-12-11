@@ -125,12 +125,12 @@ export function AppRouteModal({
           // this, presses above the modal move the window instead of dismissing it.
           className={cn(
             "fixed inset-0 z-50 flex items-center justify-center [-webkit-app-region:no-drag] sm:p-6 sm:pt-(--app-modal-sm-top) lg:p-10",
-            rail !== undefined && "sm:justify-start sm:p-0 sm:pt-0 lg:p-0",
+            rail !== undefined &&
+              "sm:justify-start sm:p-0 sm:pt-(--app-modal-titlebar-height) lg:p-0 lg:pt-(--app-modal-titlebar-height)",
           )}
           onPointerDown={(event) => {
             backdropPressRef.current = event.target === event.currentTarget;
-          }}
-          // A press released inside the popup still clicks the viewport, their common ancestor.
+          }} // A press released inside the popup still clicks the viewport, their common ancestor.
           onPointerUp={(event) => {
             if (event.target !== event.currentTarget) backdropPressRef.current = false;
           }}
@@ -139,6 +139,12 @@ export function AppRouteModal({
             backdropPressRef.current = false;
           }}
         >
+          {rail !== undefined && (
+            <div
+              aria-hidden
+              className="absolute inset-x-0 top-0 hidden h-(--app-modal-titlebar-height) [-webkit-app-region:drag] sm:block"
+            />
+          )}
           <DialogPrimitive.Popup
             ref={popupRef}
             initialFocus={popupRef}
