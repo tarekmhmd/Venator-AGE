@@ -7463,6 +7463,16 @@
   "f906ba3bce82a8b7": "Import context into new conversation",
   "d4a6dda40fa4038d": "Continuing…",
   "3edc1222b4ff5c6a": "Continue original thread",
+  "8bb233246bd327a6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["1 conversation found in ", ["path"]],
+        "other": [["count"], " conversations found in ", ["path"]]
+      }
+    ]
+  ],
   "0e79b7a6508a6286": "Then",
   "363b9991fa23d36b": [
     "Skip the install if you already have ",
