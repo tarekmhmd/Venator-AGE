@@ -56,4 +56,43 @@ describe("AppRouteModal", () => {
     await expect.element(page.getByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
     expect(onCommit).toHaveBeenCalledWith("Keep titles short");
   });
+
+  it("keeps a rail clickable and keyboard reachable inside the dialog", async () => {
+    await page.viewport(1280, 800);
+    const onRailClick = vi.fn();
+    await using _screen = await render(
+      <AppRouteModal
+        label="Settings"
+        rail={
+          <nav aria-label="Rail" className="flex w-11 shrink-0 flex-col">
+            <button type="button" aria-label="First" className="size-8" onClick={onRailClick} />
+            <button type="button" aria-label="Second" className="size-8" />
+          </nav>
+        }
+      >
+        <p>Content</p>
+      </AppRouteModal>,
+      { router: "/settings/general" },
+    );
+
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect.element(dialog).toBeInTheDocument();
+    const rail = document.querySelector<HTMLElement>('[role="dialog"] nav[aria-label="Rail"]')!;
+    expect(rail).not.toBeNull();
+    // The dialog docks to the left edge so the rail sits where the page's own rail is.
+    expect(rail.getBoundingClientRect().left).toBe(0);
+
+    for (const button of rail.querySelectorAll<HTMLElement>("button")) {
+      const box = button.getBoundingClientRect();
+      const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      expect(button === top || button.contains(top)).toBe(true);
+    }
+
+    await page.getByRole("button", { name: "First" }).click();
+    expect(onRailClick).toHaveBeenCalledTimes(1);
+
+    // The click focused "First", so one Tab reaches the next rail button.
+    await userEvent.tab();
+    await expect.element(page.getByRole("button", { name: "Second" })).toHaveFocus();
+  });
 });
