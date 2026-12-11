@@ -12,7 +12,11 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
 import { routineSpan } from "@t3tools/shared/observability";
-import { protectWindowsSecret, unprotectWindowsSecret } from "./WindowsDpapi.ts";
+import {
+  isWindowsDpapiProtected,
+  protectWindowsSecret,
+  unprotectWindowsSecret,
+} from "./WindowsDpapi.ts";
 
 const secretStoreErrorContext = {
   resource: Schema.String,
@@ -219,6 +223,16 @@ export const make = Effect.gen(function* () {
           cause,
         }),
     });
+    // Transparently upgrade non-empty legacy plaintext secrets on Windows to DPAPI at rest.
+    // Failure is non-fatal so read-only filesystems or concurrent writes never break reads.
+    if (
+      // oxlint-disable-next-line t3code/no-global-process-runtime -- Gate legacy DPAPI migration to win32.
+      process.platform === "win32" &&
+      raw.value.byteLength > 0 &&
+      !isWindowsDpapiProtected(raw.value)
+    ) {
+      yield* setAt(name, secretPath, decoded).pipe(Effect.ignore);
+    }
     return Option.some(decoded);
   });
 
