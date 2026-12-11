@@ -359,8 +359,13 @@ describe("readMedia", () => {
         return new Response(huge);
       });
       const main = {
+        isDestroyed: () => false,
         webContents: { id: 1, session: { fetch } },
       } as unknown as Electron.BrowserWindow;
+      yield* Effect.acquireRelease(
+        Effect.sync(() => registerWindowSender(main)),
+        (unregister) => Effect.sync(unregister),
+      );
       const read = (url: string, senderId: number) =>
         readMedia
           .handler(url, { sender: { id: senderId } })
