@@ -1,5 +1,5 @@
 import type { ChangeEvent, CSSProperties } from "react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 import {
   clampChatBackgroundOpacity,
@@ -129,6 +129,44 @@ export function AppearanceSettingsPanel() {
   const chatBackgroundImage = useChatBackgroundImage();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to window hashchange to scroll anchored settings sections into view
+  useEffect(() => {
+    const scrollToHash = () => {
+      const hash = window.location.hash.replace(/^#/, "");
+      if (!hash) return;
+      const el = document.getElementById(hash);
+      if (el) {
+        el.scrollIntoView({ block: "start", behavior: "smooth" });
+      }
+    };
+    scrollToHash();
+    window.addEventListener("hashchange", scrollToHash);
+    return () => window.removeEventListener("hashchange", scrollToHash);
+  }, []);
+
+  const handleRestoreDefaultAppearance = async () => {
+    await removeChatBackgroundImage();
+    updateSettings({
+      appearanceContrast: DEFAULT_UNIFIED_SETTINGS.appearanceContrast,
+      glassOpacity: DEFAULT_UNIFIED_SETTINGS.glassOpacity,
+      chatWidth: DEFAULT_UNIFIED_SETTINGS.chatWidth,
+      htmlPreviewWidth: DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth,
+      panelAnimationDurationMs: DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,
+      sidebarRowLayout: DEFAULT_UNIFIED_SETTINGS.sidebarRowLayout,
+      effortDisplay: DEFAULT_UNIFIED_SETTINGS.effortDisplay,
+      environmentIdentificationMode: DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode,
+      chatBackgroundImageEnabled: DEFAULT_UNIFIED_SETTINGS.chatBackgroundImageEnabled,
+      chatBackgroundOpacity: DEFAULT_UNIFIED_SETTINGS.chatBackgroundOpacity,
+      chatBackgroundOverlay: DEFAULT_UNIFIED_SETTINGS.chatBackgroundOverlay,
+      fontSizeInterface: DEFAULT_UNIFIED_SETTINGS.fontSizeInterface,
+      fontSizeChat: DEFAULT_UNIFIED_SETTINGS.fontSizeChat,
+      fontSizeEditor: DEFAULT_UNIFIED_SETTINGS.fontSizeEditor,
+      fontSizeTerminal: DEFAULT_UNIFIED_SETTINGS.fontSizeTerminal,
+    });
+    setTheme("venator");
+    setAppearanceMode("system");
+  };
   const environmentStageLabel = useEnvironmentStageLabel();
   const environmentStageVariant = resolveSidebarStageBackdropVariant(environmentStageLabel);
   const environmentIdentificationOptionList =
@@ -237,7 +275,7 @@ export function AppearanceSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="appearance" title={gt`Colors & themes`} variant="plain" hideTitle>
-        <div id={searchableSetting("theme").id}>
+        <div id="theme" data-settings-anchor="theme">
           <ThemeLibrary
             appearanceMode={appearanceMode}
             customThemes={customThemes}
@@ -254,7 +292,17 @@ export function AppearanceSettingsPanel() {
         </div>
       </SettingsSection>
 
-      <SettingsSection id="appearance-interface" title={gt`Interface`}>
+      <SettingsSection
+        id="appearance-interface"
+        title={gt`Interface`}
+        headerAction={
+          <Button size="xs" variant="outline" onClick={() => void handleRestoreDefaultAppearance()}>
+            {gt`Restore default appearance`}
+          </Button>
+        }
+      >
+        <div id="appearance-surface" />
+        <div id="layout" />
         <SettingsRow
           {...searchableSetting("setting-appearance-contrast")}
           description={gt`Adjust the contrast of colors and borders across the interface.`}
@@ -349,6 +397,7 @@ export function AppearanceSettingsPanel() {
           }
         />
 
+        <div id="chat-background" />
         <SettingsRow
           {...searchableSetting("chat-background-image")}
           description={gt`Show a local image behind the chat area. Kept on this device across themes.`}
