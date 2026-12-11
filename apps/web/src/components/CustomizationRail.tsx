@@ -119,7 +119,7 @@ export function CustomizationRail() {
     if (destination.hash) {
       void navigate({ to: destination.to, hash: destination.hash });
     } else {
-      void navigate({ to: destination.to, hash: undefined });
+      void navigate({ to: destination.to });
     }
   };
 
