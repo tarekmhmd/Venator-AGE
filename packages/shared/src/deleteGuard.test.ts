@@ -568,4 +568,33 @@ describe("deleteGuard.classifyDeleteCommand", () => {
       expect(classifyDeleteCommand({ ...POSIX_CTX, command }).kind).toBe("deny");
     });
   });
+
+  describe("relative script paths resolve from the tracked working directory", () => {
+    const FROM_SUBDIR = {
+      hookCwd: "/workspace/repo/packages/app",
+      roots: ["/workspace/repo"],
+      platform: "linux" as const,
+      homeDir: "/home/alice",
+    };
+
+    it("does not deny a script that is inside the roots when run from the real cwd", () => {
+      // From the cwd this is /workspace/repo/x.js. Resolving it from the first root instead
+      // would climb out to /repo/x.js, which is not where the shell runs it.
+      const result = classifyDeleteCommand({ ...FROM_SUBDIR, command: "node ../../../repo/x.js" });
+      expect(result.kind).not.toBe("deny");
+    });
+
+    it("still denies a script that leaves the roots from the real cwd", () => {
+      const result = classifyDeleteCommand({ ...FROM_SUBDIR, command: "node ../../../x.js" });
+      expect(result.kind).toBe("deny");
+    });
+
+    it("still denies a relative script after a dynamic directory change", () => {
+      const result = classifyDeleteCommand({
+        ...FROM_SUBDIR,
+        command: 'cd "$TARGET" && node x.js',
+      });
+      expect(result.kind).toBe("deny");
+    });
+  });
 });
