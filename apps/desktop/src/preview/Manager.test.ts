@@ -1485,6 +1485,52 @@ describe("PreviewManager", () => {
     ),
   );
 
+  effectIt.effect("closing one window stops only the recordings of tabs it hosts", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const capturePage = vi.fn(async () => ({
+          toJPEG: () => Buffer.from("recording-frame"),
+          getSize: () => ({ width: 1280, height: 720 }),
+        }));
+        const firstHost = makeTestHostWebContents();
+        const secondHost = { ...makeTestHostWebContents(), id: 8 };
+        const firstWebContents = makeTestPreviewWebContents(capturePage, 41, firstHost);
+        const secondWebContents = makeTestPreviewWebContents(capturePage, 42, secondHost);
+        const webContentsById = new Map([
+          [41, firstWebContents],
+          [42, secondWebContents],
+        ]);
+        fromId.mockImplementation((id) =>
+          id === undefined ? null : (webContentsById.get(id) ?? null),
+        );
+        yield* manager.createTab("tab_window_1");
+        yield* manager.createTab("tab_window_2");
+        yield* manager.registerWebview("tab_window_1", 41);
+        yield* manager.registerWebview("tab_window_2", 42);
+        let closeFirstWindow = () => {};
+        yield* manager.setMainWindow({
+          isDestroyed: () => false,
+          once: (_event: string, listener: () => void) => {
+            closeFirstWindow = listener;
+          },
+          webContents: { id: 7, setBackgroundThrottling: vi.fn() },
+        } as never);
+
+        yield* manager.startRecording("tab_window_1");
+        firstHost.displayMediaHandler()?.({ frame: firstHost.mainFrame }, () => {});
+        yield* manager.startRecording("tab_window_2");
+        secondHost.displayMediaHandler()?.({ frame: secondHost.mainFrame }, () => {});
+
+        closeFirstWindow();
+        yield* TestClock.adjust(0);
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        expect(firstWebContents.setBackgroundThrottling.mock.calls).toEqual([[false], [true]]);
+        expect(secondWebContents.setBackgroundThrottling.mock.calls).toEqual([[false]]);
+      }),
+    ),
+  );
+
   effectIt.effect("tells the server when a tab it renders natively closes", () =>
     Effect.gen(function* () {
       const host = yield* DesktopBrowserHost.DesktopBrowserHost;
