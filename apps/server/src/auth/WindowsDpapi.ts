@@ -99,27 +99,31 @@ export function protectWindowsSecret(
   const inBlob: DpapiBlob = { cbData: plaintext.byteLength, pbData: inputBuf };
   const outBlob: DpapiBlob = { cbData: 0, pbData: null };
 
-  const ok = cryptProtectData(
-    inBlob,
-    "VENATOR",
-    null,
-    null,
-    null,
-    CRYPTPROTECT_UI_FORBIDDEN,
-    outBlob,
-  );
-  if (!ok || !outBlob.pbData) {
-    throw new Error("Windows DPAPI CryptProtectData failed.");
-  }
-
   try {
-    const encrypted = koffi.decode(outBlob.pbData, "uint8_t", outBlob.cbData) as Uint8Array;
-    const framed = new Uint8Array(DPAPI_MAGIC.byteLength + encrypted.byteLength);
-    framed.set(DPAPI_MAGIC, 0);
-    framed.set(encrypted, DPAPI_MAGIC.byteLength);
-    return framed;
+    const ok = cryptProtectData(
+      inBlob,
+      "VENATOR",
+      null,
+      null,
+      null,
+      CRYPTPROTECT_UI_FORBIDDEN,
+      outBlob,
+    );
+    if (!ok || !outBlob.pbData) {
+      throw new Error("Windows DPAPI CryptProtectData failed.");
+    }
+
+    try {
+      const encrypted = koffi.decode(outBlob.pbData, "uint8_t", outBlob.cbData) as Uint8Array;
+      const framed = new Uint8Array(DPAPI_MAGIC.byteLength + encrypted.byteLength);
+      framed.set(DPAPI_MAGIC, 0);
+      framed.set(encrypted, DPAPI_MAGIC.byteLength);
+      return framed;
+    } finally {
+      localFree(outBlob.pbData);
+    }
   } finally {
-    localFree(outBlob.pbData);
+    inputBuf.fill(0);
   }
 }
 
@@ -153,8 +157,11 @@ export function unprotectWindowsSecret(
   }
 
   try {
-    if (outBlob.cbData === 0 || !outBlob.pbData) {
+    if (outBlob.cbData === 0) {
       return new Uint8Array(0);
+    }
+    if (!outBlob.pbData) {
+      throw new Error("Windows DPAPI CryptUnprotectData returned null buffer for non-empty data.");
     }
     const decrypted = koffi.decode(outBlob.pbData, "uint8_t", outBlob.cbData) as Uint8Array;
     return Uint8Array.from(decrypted);
