@@ -589,6 +589,15 @@ describe("deleteGuard.classifyDeleteCommand", () => {
       expect(result.kind).toBe("deny");
     });
 
+    it("denies a script that only stays inside the roots if a failing cd had succeeded", () => {
+      // If `cd src` fails the script still runs from hookCwd, where ../x.js is outside the roots.
+      const result = classifyDeleteCommand({
+        ...POSIX_CTX,
+        command: "cd src; node ../x.js",
+      });
+      expect(result.kind).toBe("deny");
+    });
+
     it("still denies a relative script after a dynamic directory change", () => {
       const result = classifyDeleteCommand({
         ...FROM_SUBDIR,
