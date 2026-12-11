@@ -90,7 +90,11 @@ import {
   mcpAppToolResourceUri,
 } from "@t3tools/shared/mcpApp";
 import { AgentScope } from "@t3tools/shared/AgentScope";
-import { classifyDeleteCommand, hostDeleteGuardProbes } from "@t3tools/shared/deleteGuard";
+import {
+  claudeScratchRoots,
+  classifyDeleteCommand,
+  hostDeleteGuardProbes,
+} from "@t3tools/shared/deleteGuard";
 import * as LaunchedChild from "../../process/launchedChild.ts";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
@@ -2799,6 +2803,8 @@ function makeDeleteGuardHook(
   filesTrashAvailable: boolean,
 ): HookCallback {
   const probes = hostDeleteGuardProbes(platform);
+  // Helper scripts the agent writes to its own scratchpad are not a delete in themselves.
+  const scriptRoots = claudeScratchRoots(platform);
   return (hookInput) => {
     if (hookInput.hook_event_name !== "PreToolUse") return Promise.resolve({});
     const command =
@@ -2815,6 +2821,7 @@ function makeDeleteGuardHook(
       command,
       hookCwd: hookInput.cwd,
       roots,
+      scriptRoots,
       platform,
       // Claude's Bash tool runs Git Bash on Windows; only its PowerShell tool parses PowerShell.
       shell: hookInput.tool_name === "PowerShell" ? "powershell" : "posix",
