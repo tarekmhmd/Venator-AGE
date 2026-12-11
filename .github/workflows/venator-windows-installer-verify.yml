@@ -1,0 +1,302 @@
+name: VENATOR Windows Installer Lifecycle Verification
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - vanator/installer-gate-v1
+
+permissions:
+  contents: read
+
+jobs:
+  verify-nsis-lifecycle:
+    name: Build & Verify Windows NSIS Lifecycle (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: false
+
+      - name: Setup Rust (x86_64-pc-windows-msvc)
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build native resource monitor
+        shell: pwsh
+        run: |
+          cargo build --release --target x86_64-pc-windows-msvc --manifest-path native/resource-monitor/Cargo.toml
+          if (-not (Test-Path native/resource-monitor/target/x86_64-pc-windows-msvc/release/t3-resource-monitor.exe)) {
+            throw "t3-resource-monitor.exe missing after cargo build"
+          }
+
+      - name: Install dependencies
+        shell: pwsh
+        run: vp install
+
+      - name: Build desktop bundles
+        shell: pwsh
+        run: vp run build:desktop
+
+      - name: Build Windows x64 NSIS installer (verify exit 0 & VENATOR filename)
+        shell: pwsh
+        env:
+          T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: "true"
+        run: |
+          New-Item -ItemType Directory -Force -Path release-verify | Out-Null
+          node scripts/build-desktop-artifact.ts --platform win --target nsis --arch x64 --output-dir release-verify --skip-build
+          if ($LASTEXITCODE -ne 0) { throw "build-desktop-artifact.ts exited with $LASTEXITCODE" }
+          Get-ChildItem release-verify | Format-Table Name, Length -AutoSize
+          $installer = Get-ChildItem release-verify -Filter "VENATOR-*-x64.exe" | Select-Object -First 1
+          if (-not $installer) { throw "Expected VENATOR-*-x64.exe in release-verify" }
+          Write-Output "INSTALLER_PATH=$($installer.FullName)" >> $env:GITHUB_ENV
+          Write-Output "INSTALLER_NAME=$($installer.Name)" >> $env:GITHUB_ENV
+
+      - name: Run full isolated NSIS install, launch, uninstall, legacy upgrade, and reinstall lifecycle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Add-Type -AssemblyName System.Drawing
+          $evidenceDir = Join-Path $PWD "installer-lifecycle-evidence"
+          New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
+
+          $installerPath = $env:INSTALLER_PATH
+          $installDir = Join-Path $env:LOCALAPPDATA "Programs\t3code"
+          $desktopDir = [Environment]::GetFolderPath("Desktop")
+          $startMenuDir = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
+          $userDataDir = Join-Path $HOME ".t3\userdata"
+          $wsh = New-Object -ComObject WScript.Shell
+
+          function Extract-IconHash([string]$filePath, [string]$outPng) {
+            $ico = [System.Drawing.Icon]::ExtractAssociatedIcon($filePath)
+            $bmp = $ico.ToBitmap()
+            $bmp.Save($outPng, [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp.Dispose()
+            $ico.Dispose()
+            return (Get-FileHash $outPng -Algorithm SHA256).Hash
+          }
+
+          function Wait-UninstallKey([bool]$expectPresent) {
+            for ($i = 0; $i -lt 60; $i++) {
+              $entry = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
+                ForEach-Object { Get-ItemProperty $_.PSPath } |
+                Where-Object { $_.DisplayName -like 'VENATOR*' } |
+                Select-Object -First 1
+              if ($expectPresent -and $entry) { return $entry }
+              if (-not $expectPresent -and -not $entry) { return $null }
+              Start-Sleep -Milliseconds 500
+            }
+            throw "Timed out waiting for Uninstall registry key (expectPresent=$expectPresent)"
+          }
+
+          function Test-LaunchViaCdp([string]$exePath, [int]$port, [string]$shotName) {
+            $scriptPath = Join-Path $evidenceDir "cdp-check-$port.mjs"
+            @"
+          import { spawn } from "node:child_process";
+          import fs from "node:fs";
+          import http from "node:http";
+          import path from "node:path";
+
+          const exePath = process.argv[2];
+          const port = Number(process.argv[3]);
+          const shotPath = process.argv[4];
+          const userDataDir = process.argv[5];
+
+          const env = { ...process.env };
+          delete env.ELECTRON_RUN_AS_NODE;
+
+          const child = spawn(exePath, ["--remote-debugging-port=" + port], { env, stdio: ["ignore", "pipe", "pipe"] });
+          let stderr = "";
+          child.stderr.on("data", d => { stderr += d.toString(); });
+
+          function getJson(url) {
+            return new Promise((resolve, reject) => {
+              http.get(url, res => {
+                let data = "";
+                res.on("data", c => data += c);
+                res.on("end", () => { try { resolve(JSON.parse(data)); } catch (e) { reject(e); } });
+              }).on("error", reject);
+            });
+          }
+
+          function sendCdp(wsUrl, method, params = {}) {
+            return new Promise((resolve, reject) => {
+              const ws = new WebSocket(wsUrl);
+              ws.onopen = () => ws.send(JSON.stringify({ id: 1, method, params }));
+              ws.onmessage = ev => {
+                const msg = JSON.parse(ev.data);
+                if (msg.id === 1) { ws.close(); resolve(msg.result); }
+              };
+              ws.onerror = reject;
+            });
+          }
+
+          try {
+            let target = null;
+            for (let i = 0; i < 60; i++) {
+              await new Promise(r => setTimeout(r, 500));
+              try {
+                const list = await getJson("http://127.0.0.1:" + port + "/json/list");
+                const page = list.find(t => t.type === "page" && t.url && !t.url.startsWith("devtools://"));
+                if (page) { target = page; break; }
+              } catch {}
+            }
+            if (!target) throw new Error("Timed out waiting for CDP target. stderr=" + stderr.slice(-800));
+            await new Promise(r => setTimeout(r, 7000));
+            const evalRes = await sendCdp(target.webSocketDebuggerUrl, "Runtime.evaluate", {
+              expression: "JSON.stringify({ title: document.title, href: location.href, hasSvg: !!document.querySelector('svg'), bodySample: (document.body.innerText || '').slice(0, 240) })",
+              returnByValue: true
+            });
+            const pageState = JSON.parse(evalRes.result.value);
+            if (!pageState.title.startsWith("VENATOR")) {
+              throw new Error("Expected VENATOR title, got: " + pageState.title);
+            }
+            const shot = await sendCdp(target.webSocketDebuggerUrl, "Page.captureScreenshot", { format: "png" });
+            fs.writeFileSync(shotPath, Buffer.from(shot.data, "base64"));
+
+            const secretsDir = path.join(userDataDir, "secrets");
+            const bins = fs.existsSync(secretsDir) ? fs.readdirSync(secretsDir).filter(f => f.endsWith(".bin")) : [];
+            const dpapi = bins.map(f => {
+              const buf = fs.readFileSync(path.join(secretsDir, f));
+              return { file: f, size: buf.length, magic: buf.subarray(0, 8).toString("ascii") };
+            });
+            if (dpapi.length === 0 || !dpapi.every(d => d.magic === "T3DPAPI1")) {
+              throw new Error("Expected DPAPI T3DPAPI1 secrets, got: " + JSON.stringify(dpapi));
+            }
+            console.log(JSON.stringify({ ok: true, pageState, dpapi }));
+          } finally {
+            try { child.kill(); } catch {}
+            await new Promise(r => setTimeout(r, 1500));
+            process.exit(0);
+          }
+          "@ | Set-Content -Path $scriptPath -Encoding UTF8
+
+            $out = node $scriptPath $exePath $port (Join-Path $evidenceDir $shotName) $userDataDir
+            if ($LASTEXITCODE -ne 0) { throw "CDP launch check failed: $out" }
+            Get-Process -Name "VENATOR*" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+            return ($out | Select-Object -Last 1 | ConvertFrom-Json)
+          }
+
+          $report = [ordered]@{
+            runner = "windows-latest"
+            installerName = $env:INSTALLER_NAME
+            installerSize = (Get-Item $installerPath).Length
+            installerProductName = (Get-Item $installerPath).VersionInfo.ProductName
+            installerIconSha256 = (Extract-IconHash $installerPath (Join-Path $evidenceDir "installer-icon.png"))
+          }
+
+          Write-Output "=== 1. Fresh Silent Install ==="
+          $p = Start-Process -FilePath $installerPath -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Fresh silent install exited with $($p.ExitCode)" }
+          $exePath = Join-Path $installDir "VENATOR (Beta).exe"
+          if (-not (Test-Path $exePath)) { throw "Installed VENATOR (Beta).exe not found at $exePath" }
+          $uninstallEntry = Wait-UninstallKey $true
+
+          $desktopLnk = Join-Path $desktopDir "VENATOR (Beta).lnk"
+          $startMenuLnk = Join-Path $startMenuDir "VENATOR (Beta).lnk"
+          if (-not (Test-Path $desktopLnk)) { throw "Desktop shortcut missing: $desktopLnk" }
+          if (-not (Test-Path $startMenuLnk)) { throw "Start Menu shortcut missing: $startMenuLnk" }
+
+          $dSc = $wsh.CreateShortcut($desktopLnk)
+          $sSc = $wsh.CreateShortcut($startMenuLnk)
+          if ($dSc.TargetPath -ne $exePath) { throw "Desktop shortcut target mismatch: $($dSc.TargetPath)" }
+          if ($sSc.TargetPath -ne $exePath) { throw "Start Menu shortcut target mismatch: $($sSc.TargetPath)" }
+
+          $exeIconHash = Extract-IconHash $exePath (Join-Path $evidenceDir "app-exe-icon.png")
+          $desktopIconHash = Extract-IconHash $desktopLnk (Join-Path $evidenceDir "desktop-shortcut-icon.png")
+          $startMenuIconHash = Extract-IconHash $startMenuLnk (Join-Path $evidenceDir "startmenu-shortcut-icon.png")
+
+          $freshLaunch = Test-LaunchViaCdp $exePath 9233 "fresh-install-launch.png"
+          $report.freshInstall = [ordered]@{
+            exitCode = $p.ExitCode
+            exePath = $exePath
+            exeProductName = (Get-Item $exePath).VersionInfo.ProductName
+            exeIconSha256 = $exeIconHash
+            desktopShortcut = $desktopLnk
+            desktopShortcutTarget = $dSc.TargetPath
+            desktopShortcutIconSha256 = $desktopIconHash
+            startMenuShortcut = $startMenuLnk
+            startMenuShortcutTarget = $sSc.TargetPath
+            startMenuShortcutIconSha256 = $startMenuIconHash
+            uninstallDisplayName = $uninstallEntry.DisplayName
+            launch = $freshLaunch
+          }
+
+          Write-Output "=== 2. Clean Uninstall & User-Data Preservation ==="
+          $sentinel1 = Join-Path $userDataDir "venator-userdata-sentinel.json"
+          '{"sentinel":"preserve-across-uninstall"}' | Set-Content -Path $sentinel1 -Encoding UTF8
+          $uninstaller = Join-Path $installDir "Uninstall VENATOR (Beta).exe"
+          if (-not (Test-Path $uninstaller)) { throw "Uninstaller missing: $uninstaller" }
+          $u = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
+          Wait-UninstallKey $false | Out-Null
+          Start-Sleep -Seconds 3
+          if (Test-Path $exePath) { throw "VENATOR (Beta).exe still exists after uninstall" }
+          if (Test-Path $desktopLnk) { throw "Desktop shortcut still exists after uninstall" }
+          if (Test-Path $startMenuLnk) { throw "Start Menu shortcut still exists after uninstall" }
+          if (-not (Test-Path $sentinel1)) { throw "User data sentinel was deleted by uninstall!" }
+          $report.cleanUninstall = [ordered]@{
+            exitCode = $u.ExitCode
+            exeRemoved = (-not (Test-Path $exePath))
+            desktopShortcutRemoved = (-not (Test-Path $desktopLnk))
+            startMenuShortcutRemoved = (-not (Test-Path $startMenuLnk))
+            userDataPreserved = (Test-Path $sentinel1)
+          }
+
+          Write-Output "=== 3. Upgrade over Legacy T3 Code Installation ==="
+          New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+          Set-Content -Path (Join-Path $installDir "T3 Code (Beta).exe") -Value "legacy-t3-placeholder"
+          $legacySentinel = Join-Path $userDataDir "legacy-t3-userdata.json"
+          '{"source":"legacy-t3-code","keep":true}' | Set-Content -Path $legacySentinel -Encoding UTF8
+          $up = Start-Process -FilePath $installerPath -ArgumentList "/S" -Wait -PassThru
+          if ($up.ExitCode -ne 0) { throw "Upgrade silent install exited with $($up.ExitCode)" }
+          $upgradeEntry = Wait-UninstallKey $true
+          if (-not (Test-Path $exePath)) { throw "VENATOR (Beta).exe missing after upgrade" }
+          if (-not (Test-Path $desktopLnk)) { throw "Desktop shortcut missing after upgrade" }
+          if (-not (Test-Path $startMenuLnk)) { throw "Start Menu shortcut missing after upgrade" }
+          if (-not (Test-Path $legacySentinel)) { throw "Legacy T3 user data was lost during upgrade!" }
+          if (-not (Test-Path $sentinel1)) { throw "Existing user data was lost during upgrade!" }
+          $report.legacyUpgrade = [ordered]@{
+            exitCode = $up.ExitCode
+            exePresent = (Test-Path $exePath)
+            uninstallDisplayName = $upgradeEntry.DisplayName
+            legacyUserDataPreserved = (Test-Path $legacySentinel)
+            existingUserDataPreserved = (Test-Path $sentinel1)
+          }
+
+          Write-Output "=== 4. Uninstall -> Reinstall -> Relaunch ==="
+          $u2 = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
+          Wait-UninstallKey $false | Out-Null
+          Start-Sleep -Seconds 3
+          $re = Start-Process -FilePath $installerPath -ArgumentList "/S" -Wait -PassThru
+          if ($re.ExitCode -ne 0) { throw "Reinstall exited with $($re.ExitCode)" }
+          Wait-UninstallKey $true | Out-Null
+          $relaunch = Test-LaunchViaCdp $exePath 9234 "reinstall-launch.png"
+          if (-not (Test-Path $legacySentinel)) { throw "Legacy T3 user data lost after reinstall!" }
+          $report.reinstallAndRelaunch = [ordered]@{
+            uninstallExitCode = $u2.ExitCode
+            reinstallExitCode = $re.ExitCode
+            userDataPreserved = (Test-Path $legacySentinel)
+            relaunch = $relaunch
+          }
+
+          $report | ConvertTo-Json -Depth 10 | Set-Content -Path (Join-Path $evidenceDir "lifecycle-report.json") -Encoding UTF8
+          Write-Output "=== LIFECYCLE REPORT ==="
+          Get-Content (Join-Path $evidenceDir "lifecycle-report.json")
+
+      - name: Upload installer lifecycle evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: venator-windows-installer-lifecycle-evidence
+          path: installer-lifecycle-evidence/
+          retention-days: 7
