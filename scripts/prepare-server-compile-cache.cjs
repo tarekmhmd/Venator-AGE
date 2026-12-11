@@ -68,5 +68,18 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
   }
   if (result.status !== 0)
     throw new Error(`Server compile cache generation failed: ${result.error || result.stderr}`);
+  // The next packaging step rewrites this executable (Electron fuses). On Windows a virus scanner
+  // can still hold the freshly run binary open, which fails the build with EBUSY.
+  const deadline = Date.now() + 90000;
+  for (;;) {
+    try {
+      fs.closeSync(fs.openSync(executable, "r+"));
+      break;
+    } catch (error) {
+      const busy = error && (error.code === "EBUSY" || error.code === "EPERM");
+      if (!busy || Date.now() > deadline) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+    }
+  }
   console.log("[server-compile-cache] Prepared server bytecode with packaged Electron");
 };
