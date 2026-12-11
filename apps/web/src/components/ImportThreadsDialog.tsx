@@ -187,7 +187,7 @@ function ImportThreadsDialog({ request }: { request: ImportThreadsDialogRequest 
   const importThreads = useAtomCommand(agentSessionImport, { reportFailure: false });
   const handleNewThread = useNewThreadHandler();
 
-  const discovered = request.threads ?? threadsFromScans(scans);
+  const discovered = request.threads ?? threadsFromScans(scans, gt);
   const [query, setQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState<"continue" | "new-conversation" | null>(null);
