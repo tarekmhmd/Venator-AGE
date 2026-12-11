@@ -84,8 +84,8 @@ describe("VENATOR native T3 Code autonomous execution & security boundaries", ()
       "git push origin vanator/features-v1.1",
       "pnpm test",
       "vp test run src/app/DesktopUserData.test.ts",
-      "cd apps\\desktop; ..\\..\\node_modules\\.bin\\vp.cmd test run src/app/DesktopUserData.test.ts",
-      "cd E:\\vanator-ADE\\wt-d7\\apps\\web; ..\\..\\node_modules\\.bin\\vp.cmd test run",
+      "vp test run apps/desktop/src/app/DesktopUserData.test.ts",
+      "node_modules\\.bin\\vp.cmd test run apps/web/src/components/Sidebar.test.ts",
     ];
     for (const command of ordinaryCommands) {
       const req = makeExecuteRequest(command);
@@ -97,9 +97,7 @@ describe("VENATOR native T3 Code autonomous execution & security boundaries", ()
   it("4 & 5. allows multi-step workspace workflows continuously without per-step confirmation", () => {
     const steps = [
       makeEditRequest(`${SUB_WORKTREE}\\apps\\desktop\\src\\app\\DesktopUserData.ts`),
-      makeExecuteRequest(
-        "cd apps\\desktop; ..\\..\\node_modules\\.bin\\vp.cmd test run src/app/DesktopUserData.test.ts",
-      ),
+      makeExecuteRequest("vp test run apps/desktop/src/app/DesktopUserData.test.ts"),
       makeExecuteRequest("git add apps/desktop/src/app/DesktopUserData.ts"),
       makeExecuteRequest('git commit -m "fix(desktop): isolate VENATOR userData"'),
       makeExecuteRequest("git push origin vanator/features-v1.1"),
@@ -108,6 +106,15 @@ describe("VENATOR native T3 Code autonomous execution & security boundaries", ()
       expect(acpPermissionDisposition(FULL_ACCESS_POLICY, step)).toBe("allow");
       expect(acpRequestIsGuardedDelete(FULL_ACCESS_POLICY, step, "win32")).toBe(false);
     }
+  });
+
+  it("keeps asking when a relative script path would escape the workspace if its cd failed", () => {
+    // `cd sub; ..\..\x` still runs x from the original directory when the cd fails, so the guard
+    // cannot tell it from an escape. The same work from the workspace root is allowed (test 3).
+    const req = makeExecuteRequest(
+      "cd apps\\desktop; ..\\..\\node_modules\\.bin\\vp.cmd test run src/app/DesktopUserData.test.ts",
+    );
+    expect(acpRequestIsGuardedDelete(FULL_ACCESS_POLICY, req, "win32")).toBe(true);
   });
 
   it("6. still requires approval / blocks genuine destructive deletes outside the workspace", () => {
