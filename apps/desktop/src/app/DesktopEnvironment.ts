@@ -96,7 +96,11 @@ function resolveDesktopAppStageLabel(input: {
     return "Dev";
   }
 
-  return isNightlyDesktopVersion(input.appVersion) ? "Nightly" : "Beta";
+  if (isNightlyDesktopVersion(input.appVersion)) {
+    return "Nightly";
+  }
+
+  return /^0\./.test(input.appVersion.trim()) ? "Beta" : "Latest";
 }
 
 export function resolveDesktopAppBranding(input: {
@@ -107,7 +111,7 @@ export function resolveDesktopAppBranding(input: {
   return {
     baseName: APP_BASE_NAME,
     stageLabel,
-    displayName: `${APP_BASE_NAME} (${stageLabel})`,
+    displayName: stageLabel === "Latest" ? APP_BASE_NAME : `${APP_BASE_NAME} (${stageLabel})`,
   };
 }
 
