@@ -10,12 +10,13 @@ import {
   SettingsIcon,
   SlidersHorizontalIcon,
 } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
-import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 
 import { cn } from "~/lib/utils";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { openImportThreadsDialog } from "./ImportThreadsDialog";
+import { useCloseAppModal } from "./sidebar/mainAppLocation";
 
 type RailDestination = {
   id: string;
@@ -33,17 +34,8 @@ function isAppearanceHash(hash: string, expected: string) {
 export function CustomizationRail() {
   const gt = useGT();
   const navigate = useNavigate();
-  const router = useRouter();
   const location = useLocation();
-  const lastNonSettingsRef = useRef<string | null>(null);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remembers the last non-settings router path so toggling an active rail icon returns to the workspace
-  useEffect(() => {
-    if (!location.pathname.startsWith("/settings")) {
-      const hash = location.hash ? `#${location.hash}` : "";
-      lastNonSettingsRef.current = `${location.pathname}${location.searchStr ?? ""}${hash}`;
-    }
-  }, [location.pathname, location.searchStr, location.hash]);
+  const closeAppModal = useCloseAppModal();
 
   const destinations: RailDestination[] = [
     {
@@ -111,8 +103,8 @@ export function CustomizationRail() {
   const goToDestination = (destination: RailDestination) => {
     const active = destination.match(currentPath, currentHash);
     if (active) {
-      const fallback = lastNonSettingsRef.current ?? "/";
-      void router.navigate({ to: fallback as never, replace: false });
+      // The active icon only exists inside Settings; clicking it leaves for the page that opened it.
+      void closeAppModal();
       return;
     }
 
