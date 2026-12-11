@@ -233,6 +233,9 @@ function layerPool(
           runMainContentsCommand:
             options.onMainContentsCommand ?? (() => Effect.die("unexpected main contents command")),
           syncAppearance: Effect.void,
+          openNewWindow: Effect.die("unexpected new window"),
+          listWindows: Effect.succeed([]),
+          focusWindow: () => Effect.succeed(false),
         } satisfies DesktopWindow.DesktopWindow["Service"]),
       ),
     ),
