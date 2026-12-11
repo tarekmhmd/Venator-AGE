@@ -1817,12 +1817,15 @@ function classifyDeleteCommandUnguarded(input: DeleteGuardInput): DeleteGuardRes
           offender: stepRaw,
         };
       }
+      // A `cd` that fails leaves the script running from hookCwd, so both must stay inside the
+      // roots. The thread root is only a guess and is used when neither directory is known.
+      const knownBases = [currentCwd, normalizedHookCwd].filter(
+        (base): base is string => base !== null && base !== undefined,
+      );
       const bases =
-        currentCwd !== null && currentCwd !== undefined
-          ? [currentCwd]
-          : [normalizedHookCwd, threadRoot].filter(
-              (base): base is string => base !== null && base !== undefined,
-            );
+        knownBases.length > 0
+          ? [...new Set(knownBases)]
+          : [threadRoot].filter((base): base is string => base !== undefined);
       if (bases.length === 0) {
         return {
           kind: "deny",
