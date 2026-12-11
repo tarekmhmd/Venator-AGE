@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off -- node:sqlite has no Effect API, so this read-only scan is synchronous end to end and checks paths with the sync node:fs/node:path calls.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -296,12 +297,12 @@ function pickMessageTable(
   return null;
 }
 
-function parseJsonObject(value: unknown): ReadOnly<Record<string, unknown>> | null {
+function parseJsonObject(value: unknown): Readonly<Record<string, unknown>> | null {
   if (typeof value !== "string" || value.trim().length === 0) return null;
   try {
     const parsed: unknown = JSON.parse(value);
     return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as ReadOnly<Record<string, unknown>>)
+      ? (parsed as Readonly<Record<string, unknown>>)
       : null;
   } catch {
     return null;
@@ -312,13 +313,13 @@ function stringValue(value: unknown): string | null {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
 }
 
-function modelFromPayload(payload: ReadOnly<Record<string, unknown>> | null): string | null {
+function modelFromPayload(payload: Readonly<Record<string, unknown>> | null): string | null {
   if (payload === null) return null;
   const direct = stringValue(payload.model);
   if (direct !== null) return direct;
   const selection = payload.modelSelection;
   if (typeof selection === "object" && selection !== null && !Array.isArray(selection)) {
-    return stringValue((selection as ReadOnly<Record<string, unknown>>).model);
+    return stringValue((selection as Readonly<Record<string, unknown>>).model);
   }
   return null;
 }
