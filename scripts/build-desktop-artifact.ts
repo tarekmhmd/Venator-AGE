@@ -3034,6 +3034,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     const winConfig: Record<string, unknown> = {
       target: [target],
       icon: "icon.ico",
+      artifactName: "VENATOR-${version}-${arch}.${ext}",
       // Smart App Control validates unpacked native libraries independently; sign them too.
       signExts: [".node", ".dll"],
       // Resource editing sets product icons even when code signing is disabled.
@@ -3264,6 +3265,9 @@ function collectUnpackedAsarFiles(
 const countPayloadFiles = Effect.fn("desktopArtifact.countPayloadFiles")(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  // afterPack populates resources/server-compile-cache with one V8 bytecode file per bundled server chunk
+  // plus manifest.json; exclude it so WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT stays tight against loose node_modules.
+  const serverCompileCacheDir = path.join(root, "resources", "server-compile-cache");
   const pendingDirectories = [root];
   let count = 0;
 
@@ -3275,6 +3279,7 @@ const countPayloadFiles = Effect.fn("desktopArtifact.countPayloadFiles")(functio
       const entryPath = path.join(directory, entry);
       const stat = yield* fs.stat(entryPath);
       if (stat.type === "Directory") {
+        if (entryPath === serverCompileCacheDir) continue;
         pendingDirectories.push(entryPath);
       } else if (stat.type === "File") {
         count += 1;
