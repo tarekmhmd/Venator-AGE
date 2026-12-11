@@ -12,6 +12,13 @@ export interface DeleteGuardInput {
   readonly command: string;
   readonly hookCwd: string;
   readonly roots: ReadonlyArray<string>;
+  /**
+   * Folders the agent itself owns and writes helper scripts to (its scratch area). A script may be
+   * launched from them as well as from `roots`; delete targets are still judged against `roots`
+   * alone. A script written into a workspace root is just as opaque to this guard, so this adds no
+   * way around it. Drive roots and any folder containing the home directory are ignored.
+   */
+  readonly scriptRoots?: ReadonlyArray<string>;
   readonly platform: NodeJS.Platform;
   readonly homeDir?: string;
   readonly realPath?: (candidate: string) => string | undefined;
@@ -76,6 +83,15 @@ export function hostDeleteGuardProbes(
       }
     },
   };
+}
+
+/**
+ * Where Claude Code keeps an agent's own scratchpad (`<temp dir>/claude/<project>/<session>/…`).
+ * Empty when the guard checks commands for another platform, since the temp dir is this host's.
+ */
+export function claudeScratchRoots(platform: NodeJS.Platform): ReadonlyArray<string> {
+  if (platform !== HostProcess.Platform.defaultValue()) return [];
+  return [NodePath.join(NodeOS.tmpdir(), "claude")];
 }
 
 const WIN32_PATH = NodePath.win32 as unknown as Path.Path;
@@ -1673,6 +1689,13 @@ function classifyDeleteCommandUnguarded(input: DeleteGuardInput): DeleteGuardRes
   const resolvedHome =
     rawHome.trim().length > 0 && isAbsoluteForPlatform(rawHome) ? pathImpl.resolve(rawHome) : null;
 
+  const resolvedScriptRoots = (input.scriptRoots ?? [])
+    .filter((root) => root.trim().length > 0 && isAbsoluteForPlatform(root))
+    .map((root) => pathImpl.resolve(root))
+    .filter(
+      (root) => !isFsRoot(root) && (resolvedHome === null || !withinRoot(resolvedHome, root)),
+    );
+
   const resolveRealPathWithAncestors = (
     candidate: string,
   ):
@@ -1716,6 +1739,14 @@ function classifyDeleteCommandUnguarded(input: DeleteGuardInput): DeleteGuardRes
     input.realPath === undefined
       ? resolvedRoots
       : resolvedRoots.map((root) => {
+          const resolved = resolveRealPathWithAncestors(root);
+          return resolved?.kind === "resolved" && !isFsRoot(resolved.path) ? resolved.path : root;
+        });
+
+  const effectiveRealScriptRoots =
+    input.realPath === undefined
+      ? resolvedScriptRoots
+      : resolvedScriptRoots.map((root) => {
           const resolved = resolveRealPathWithAncestors(root);
           return resolved?.kind === "resolved" && !isFsRoot(resolved.path) ? resolved.path : root;
         });
@@ -1837,7 +1868,7 @@ function classifyDeleteCommandUnguarded(input: DeleteGuardInput): DeleteGuardRes
     }
 
     for (const candidate of candidates) {
-      if (!resolvedRoots.some((root) => withinRoot(candidate, root))) {
+      if (![...resolvedRoots, ...resolvedScriptRoots].some((root) => withinRoot(candidate, root))) {
         return {
           kind: "deny",
           reason: `Script "${scriptPath}" resolves to "${candidate}" outside workspace roots`,
@@ -1855,7 +1886,9 @@ function classifyDeleteCommandUnguarded(input: DeleteGuardInput): DeleteGuardRes
         }
         if (
           realResolved?.kind === "resolved" &&
-          !effectiveRealRoots.some((root) => withinRoot(realResolved.path, root))
+          ![...effectiveRealRoots, ...effectiveRealScriptRoots].some((root) =>
+            withinRoot(realResolved.path, root),
+          )
         ) {
           return {
             kind: "deny",
