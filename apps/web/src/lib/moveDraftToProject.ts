@@ -1,3 +1,4 @@
+import { windowScopedDraftKey } from "./windowIdentity";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -37,9 +38,11 @@ export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject
   const projectRef = scopeProjectRef(project.environmentId, project.id);
   carryFanoutSelections(session, project.environmentId);
   store.setLogicalProjectDraftThreadId(
-    deriveLogicalProjectKeyFromSettings(
-      project,
-      selectProjectGroupingSettings(getClientSettings()),
+    windowScopedDraftKey(
+      deriveLogicalProjectKeyFromSettings(
+        project,
+        selectProjectGroupingSettings(getClientSettings()),
+      ),
     ),
     projectRef,
     draftId,
