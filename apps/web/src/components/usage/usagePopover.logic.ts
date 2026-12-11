@@ -123,7 +123,7 @@ export function projectUsageAccounts(
 
 export function projectUsageStripItems(
   accounts: readonly UsageAccountProjection[],
-  maxVisibleAccounts = 3,
+  maxVisibleAccounts = 4,
   maxWindowsPerAccount = 2,
 ): UsageStripProjection {
   const visible = accounts.slice(0, Math.max(1, maxVisibleAccounts));
