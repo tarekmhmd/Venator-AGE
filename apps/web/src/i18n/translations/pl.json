@@ -8367,6 +8367,7 @@
   "f906ba3bce82a8b7": "Importuj kontekst do nowej rozmowy",
   "d4a6dda40fa4038d": "Kontynuowanie…",
   "3edc1222b4ff5c6a": "Kontynuuj pierwotny wątek",
+  "8bb233246bd327a6": ["Rozmowy w ", ["path"], ": ", ["count"]],
   "0e79b7a6508a6286": "Potem",
   "363b9991fa23d36b": [
     "Pomiń instalację, jeśli masz już ",
