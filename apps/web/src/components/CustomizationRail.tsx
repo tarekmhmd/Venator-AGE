@@ -17,6 +17,7 @@ import { cn } from "~/lib/utils";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { openImportThreadsDialog } from "./ImportThreadsDialog";
 import { useCloseAppModal } from "./sidebar/mainAppLocation";
+import { canSwitchWindows, WindowSwitcherMenu } from "./WindowSwitcherMenu";
 
 type RailDestination = {
   id: string;
@@ -203,6 +204,7 @@ export function CustomizationRail() {
             }
           />
         ) : null}
+        {canSwitchWindows() ? <WindowSwitcherMenu /> : null}
       </div>
     </nav>
   );
