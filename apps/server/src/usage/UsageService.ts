@@ -128,6 +128,8 @@ interface TranscriptSource {
   readonly provider: UsageProviderKind;
   readonly format: TranscriptUsageFormat<unknown>;
   readonly dir: string;
+  /** Instances whose settings resolve to this directory; filled while resolving. */
+  readonly instanceIds: Array<ProviderInstanceId>;
   readonly volumeId: string;
   readonly physicalSourceId?: string;
   readonly fileName?: string;
@@ -754,9 +756,15 @@ export const make = Effect.gen(function* () {
     const seen = new Set<string>();
     const sources = yield* Effect.forEach(transcriptReaders, ({ driver, reader }) =>
       Effect.gen(function* () {
-        const directories = yield* Effect.forEach(
-          yield* usageInstances(driver, settings),
-          (instance) => reader.directories(instance, { awaitRefresh }),
+        const instances = yield* usageInstances(driver, settings);
+        const directories = yield* Effect.forEach(instances, (instance) =>
+          reader
+            .directories(instance, { awaitRefresh })
+            .pipe(
+              Effect.map((entries) =>
+                entries.map((entry) => ({ ...entry, instanceId: instance.instanceId })),
+              ),
+            ),
         );
         return {
           provider: reader.provider,
@@ -767,13 +775,13 @@ export const make = Effect.gen(function* () {
     );
     // The retired ACP driver still has transcripts on disk. Honor existing usage grants.
     const grokDirectories = yield* Effect.forEach(
-      Object.values(settings.providerInstances).filter(
-        (instance) =>
+      Object.entries(settings.providerInstances).filter(
+        ([, instance]) =>
           instance.driver === "grok" &&
           instance.usageAccess === "allowed" &&
           grokInstanceEnabled(instance),
       ),
-      (instance) =>
+      ([instanceId, instance]) =>
         Effect.gen(function* () {
           const environment = yield* mergeProviderInstanceEnvironment(
             instance.environment?.filter(({ name }) => name.toUpperCase() === "GROK_HOME"),
@@ -786,17 +794,35 @@ export const make = Effect.gen(function* () {
               "sessions",
             ),
             fileName: "updates.jsonl",
+            instanceId: ProviderInstanceId.make(instanceId),
           };
         }),
     );
     sources.push({ provider: "grok", format: grokUsageFormat, directories: grokDirectories });
+    const instanceIdsByKey = new Map<string, Array<ProviderInstanceId>>();
+    const claim = (key: string, instanceId: ProviderInstanceId) => {
+      const claimed = instanceIdsByKey.get(key);
+      if (claimed !== undefined && !claimed.includes(instanceId)) claimed.push(instanceId);
+    };
     for (const { provider, format, directories } of sources) {
-      for (const { dir: directory, fileName, refreshing } of directories) {
+      for (const { dir: directory, fileName, refreshing, instanceId } of directories) {
         if (refreshing) {
           const key = `${provider}\0${directory}`;
-          if (seen.has(key)) continue;
+          if (seen.has(key)) {
+            claim(key, instanceId);
+            continue;
+          }
           seen.add(key);
-          pending.push({ provider, dir: directory, volumeId: "", files: [], refreshing });
+          const instanceIds = [instanceId];
+          instanceIdsByKey.set(key, instanceIds);
+          pending.push({
+            provider,
+            dir: directory,
+            volumeId: "",
+            files: [],
+            refreshing,
+            instanceIds,
+          });
           continue;
         }
         const sourceKey = provider + "\0" + directory;
@@ -831,13 +857,19 @@ export const make = Effect.gen(function* () {
           cacheDirty = true;
         }
         const key = `${provider}\0${dir}`;
-        if (seen.has(key)) continue;
+        if (seen.has(key)) {
+          claim(key, instanceId);
+          continue;
+        }
         seen.add(key);
+        const instanceIds = [instanceId];
+        instanceIdsByKey.set(key, instanceIds);
         const sourceId = yield* physicalSourceId(dir);
         dirs.push({
           provider,
           format,
           dir,
+          instanceIds,
           volumeId,
           ...(sourceId === undefined ? {} : { physicalSourceId: sourceId }),
           ...(fileName === undefined ? {} : { fileName }),
@@ -1356,6 +1388,7 @@ export const make = Effect.gen(function* () {
   interface ScannedDir {
     readonly provider: UsageProviderKind;
     readonly dir: string;
+    readonly instanceIds?: ReadonlyArray<ProviderInstanceId>;
     readonly volumeId: string;
     readonly physicalSourceId?: string;
     readonly hostId?: string;
@@ -1372,10 +1405,11 @@ export const make = Effect.gen(function* () {
     windowStartMs: number,
     fromMemory: boolean,
   ) {
-    const { provider, format, dir, volumeId, physicalSourceId, fileName } = source;
+    const { provider, format, dir, volumeId, physicalSourceId, fileName, instanceIds } = source;
     const identity = {
       provider,
       dir,
+      instanceIds,
       volumeId,
       ...(physicalSourceId === undefined ? {} : { physicalSourceId }),
     };
@@ -1484,18 +1518,20 @@ export const make = Effect.gen(function* () {
       ({ driver, reader }) =>
         usageInstances(driver, settings).pipe(
           Effect.flatMap((instances) =>
-            reader.scan({
-              instances,
-              settings,
-              windowStartMs,
-              retentionCutoffMs,
-              awaitRefresh,
-              fromMemory: scansFromMemory,
-              ...(scanReadersCouldReuse && maxStaleMs !== undefined ? { maxStaleMs } : {}),
-              stateDir: config.stateDir,
-            }),
+            reader
+              .scan({
+                instances,
+                settings,
+                windowStartMs,
+                retentionCutoffMs,
+                awaitRefresh,
+                fromMemory: scansFromMemory,
+                ...(scanReadersCouldReuse && maxStaleMs !== undefined ? { maxStaleMs } : {}),
+                stateDir: config.stateDir,
+              })
+              .pipe(Effect.map((sources) => ({ instances, sources }))),
           ),
-          Effect.flatMap((sources) =>
+          Effect.flatMap(({ instances, sources }) =>
             Effect.forEach(sources, ({ volumeId, ...source }) =>
               Effect.map(
                 // A reader's own volumeId names a remote account, not a local directory.
@@ -1507,6 +1543,10 @@ export const make = Effect.gen(function* () {
                   : Effect.succeed<[string, string | undefined]>([volumeId, undefined]),
                 ([resolved, sourceId]): ScannedDir => ({
                   ...source,
+                  // A single-instance scan can only have read that instance's sources.
+                  ...(source.instanceIds === undefined && instances.length === 1
+                    ? { instanceIds: [instances[0]!.instanceId] }
+                    : {}),
                   files: source.files?.map((file) => ({ ...file, malformedRecords: [] })) ?? null,
                   provider: reader.provider,
                   volumeId: resolved,
@@ -2090,6 +2130,7 @@ export const make = Effect.gen(function* () {
         message,
         refreshing,
         hostId: sourceHostId,
+        instanceIds,
       },
     ] of scannedDirs.entries()) {
       let scannedFiles = 0;
@@ -2195,6 +2236,9 @@ export const make = Effect.gen(function* () {
           volumeId,
           ...(physicalSourceId === undefined ? {} : { physicalSourceId }),
         },
+        ...(instanceIds === undefined || instanceIds.length === 0
+          ? {}
+          : { instanceIds: [...instanceIds] }),
         status:
           files === null && scannedFiles === 0
             ? "missing"
