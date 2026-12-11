@@ -186,3 +186,108 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
     }
   });
 });
+
+// Windows paste-code flow coverage using a .cmd + Node stub (no /bin/sh dependency).
+describe.runIf(HostProcess.Platform.defaultValue() === "win32")(
+  "Claude Code sign-in (Windows)",
+  () => {
+    const makeWindowsHarness = Effect.fn("ClaudeAuth.test.makeWindowsHarness")(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-auth-win-" });
+      const stubPath = `${dir}\\fake-claude.mjs`;
+      const cmdPath = `${dir}\\claude.cmd`;
+      const stubSource = `import fs from "node:fs";
+import path from "node:path";
+const dir = process.env.FAKE_CLAUDE_DIR;
+const [a, b, c] = process.argv.slice(2);
+if (a === "auth" && b === "login") {
+  fs.writeFileSync(path.join(dir, "method"), String(c ?? ""));
+  fs.writeFileSync(path.join(dir, "browser"), String(process.env.BROWSER ?? ""));
+  process.stdout.write("Opening browser to sign in...\\n");
+  process.stdout.write("If the browser didn't open, visit:\\n${PRINTED_URL}\\n");
+  process.stdout.write("Paste code here if prompted > ");
+  let buf = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk) => {
+    buf += chunk;
+    const nl = buf.indexOf("\\n");
+    if (nl >= 0) {
+      const code = buf.slice(0, nl).trim();
+      fs.writeFileSync(path.join(dir, "received"), code);
+      if (code === "good-code") {
+        fs.writeFileSync(path.join(dir, "signed-in"), "1");
+        process.stdout.write("Login successful.\\n");
+        process.exit(0);
+      }
+      process.exit(1);
+    }
+  });
+} else if (a === "auth" && b === "status") {
+  if (fs.existsSync(path.join(dir, "signed-in"))) {
+    process.stdout.write('{"loggedIn":true,"authMethod":"claude.ai"}\\n');
+    process.exit(0);
+  }
+  process.stdout.write('{"loggedIn":false,"authMethod":"none"}\\n');
+  process.exit(1);
+} else if (a === "auth" && b === "logout") {
+  fs.rmSync(path.join(dir, "signed-in"), { force: true });
+  process.exit(0);
+}
+`;
+      yield* fs.writeFileString(stubPath, stubSource);
+      yield* fs.writeFileString(cmdPath, `@echo off\r\n"${process.execPath}" "${stubPath}" %*\r\n`);
+      let changes = 0;
+      const controller = yield* makeClaudeAuth({
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        credentialKey: `claude:win:${dir}`,
+        binaryPath: cmdPath,
+        environment: {
+          ...process.env,
+          FAKE_CLAUDE_DIR: dir,
+        },
+        onChanged: Effect.sync(() => {
+          changes++;
+        }),
+      }).pipe(Effect.provideService(HostProcess.HomeDirectory, dir));
+      const waitFor = (predicate: (state: ProviderAuthState) => boolean) =>
+        controller
+          .subscribe(owner)
+          .pipe(Stream.filter(predicate), Stream.runHead, Effect.map(Option.getOrThrow));
+      const finished = waitFor(
+        (state) =>
+          state.phase === "succeeded" || state.phase === "failed" || state.phase === "cancelled",
+      );
+      const waiting = waitFor((state) => state.phase === "waiting");
+      return { fs, dir, controller, waiting, finished, changes: () => changes };
+    });
+
+    it.live("completes the Windows paste-code flow and verifies auth status", () =>
+      Effect.gen(function* () {
+        const { fs, dir, controller, waiting, finished, changes } = yield* makeWindowsHarness();
+        yield* controller.start(owner, Effect.void, "console", undefined, "server");
+        const prompt = yield* waiting;
+        assert.deepInclude(prompt.interaction, {
+          type: "browser",
+          url: PRINTED_URL,
+          acceptsCallback: true,
+        });
+        yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: " good-code " });
+        assert.strictEqual((yield* finished).phase, "succeeded");
+        assert.strictEqual(yield* fs.readFileString(`${dir}\\received`), "good-code");
+        assert.strictEqual((yield* fs.readFileString(`${dir}\\method`)).trim(), "--console");
+        assert.strictEqual((yield* fs.readFileString(`${dir}\\browser`)).trim(), "true");
+        assert.strictEqual(changes(), 1);
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    );
+
+    it.live("reports failure when the Windows paste-code is rejected", () =>
+      Effect.gen(function* () {
+        const { controller, waiting, finished } = yield* makeWindowsHarness();
+        yield* controller.start(owner, Effect.void, undefined, undefined, "client");
+        const prompt = yield* waiting;
+        yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "wrong-code" });
+        assert.strictEqual((yield* finished).phase, "failed");
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    );
+  },
+);
