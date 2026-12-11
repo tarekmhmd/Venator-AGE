@@ -348,7 +348,12 @@ function acpRequestCommand(toolCall: EffectAcpSchema.RequestPermissionRequest["t
 /** Whether the delete guard holds this command for the user even though policy would run it. */
 export function acpCommandIsGuardedDelete(
   runtimePolicy: AcpRuntimePolicy,
-  input: { readonly command: string; readonly cwd?: string | null | undefined },
+  input: {
+    readonly command: string;
+    readonly cwd?: string | null | undefined;
+    /** Folders the agent itself writes helper scripts to; see `DeleteGuardInput.scriptRoots`. */
+    readonly scriptRoots?: ReadonlyArray<string> | undefined;
+  },
   platform: NodeJS.Platform,
 ): boolean {
   const { cwd } = runtimePolicy;
@@ -361,6 +366,7 @@ export function acpCommandIsGuardedDelete(
           ? (cwd ?? "")
           : (resolveAcpPermissionPath(requestCwd, cwd) ?? requestCwd),
       roots: [...(cwd === null ? [] : [cwd]), ...(runtimePolicy.workspace?.extraRoots ?? [])],
+      ...(input.scriptRoots === undefined ? {} : { scriptRoots: input.scriptRoots }),
       platform,
       ...hostDeleteGuardProbes(platform),
     }).kind === "deny"
@@ -371,6 +377,7 @@ export function acpRequestIsGuardedDelete(
   runtimePolicy: AcpRuntimePolicy,
   request: EffectAcpSchema.RequestPermissionRequest,
   platform: NodeJS.Platform,
+  scriptRoots?: ReadonlyArray<string> | undefined,
 ): boolean {
   const command = acpRequestCommand(request.toolCall);
   if (command === undefined) return false;
@@ -378,7 +385,7 @@ export function acpRequestIsGuardedDelete(
   const cwd = ACP_CWD_FIELDS.map((field) => rawInput?.[field]).find(
     (value): value is string => typeof value === "string",
   );
-  return acpCommandIsGuardedDelete(runtimePolicy, { command, cwd }, platform);
+  return acpCommandIsGuardedDelete(runtimePolicy, { command, cwd, scriptRoots }, platform);
 }
 
 export function acpTerminalCommand(request: {
