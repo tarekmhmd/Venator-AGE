@@ -1496,12 +1496,14 @@ describe("PreviewManager", () => {
         const secondHost = { ...makeTestHostWebContents(), id: 8 };
         const firstWebContents = makeTestPreviewWebContents(capturePage, 41, firstHost);
         const secondWebContents = makeTestPreviewWebContents(capturePage, 42, secondHost);
-        const webContentsById = new Map([
+        const webContentsById = new Map<number, unknown>([
+          [7, firstHost],
+          [8, secondHost],
           [41, firstWebContents],
           [42, secondWebContents],
         ]);
         fromId.mockImplementation((id) =>
-          id === undefined ? null : (webContentsById.get(id) ?? null),
+          id === undefined ? null : ((webContentsById.get(id) as never) ?? null),
         );
         yield* manager.createTab("tab_window_1");
         yield* manager.createTab("tab_window_2");
