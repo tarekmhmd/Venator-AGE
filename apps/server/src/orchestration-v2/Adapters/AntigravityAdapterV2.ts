@@ -365,6 +365,11 @@ export function makeAntigravityAcpAdapterFlavor(
         }),
     },
     permissionDisposition: antigravityPermissionDisposition,
+    // agy writes its helper scripts under <profile>/antigravity-acp/brain/<session>/scratch.
+    agentScratchRoots: () =>
+      profileDirectory === undefined
+        ? []
+        : [options.path.join(profileDirectory, "antigravity-acp", "brain")],
     approvalOptions: antigravityApprovalOptions,
     approvalPresentation: antigravityApprovalPresentation,
     extractPermissionQuestion: (request) => {
