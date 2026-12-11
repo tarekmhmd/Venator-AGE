@@ -463,16 +463,11 @@ export const readMedia = DesktopIpc.makeIpcMethod({
   payload: Schema.String,
   result: Schema.NullOr(DesktopMediaReadSchema),
   handler: Effect.fn("desktop.ipc.window.readMedia")(function* (url, event) {
-    const window = yield* (yield* ElectronWindow.ElectronWindow).main;
-    if (
-      event === undefined ||
-      Option.isNone(window) ||
-      window.value.webContents.id !== event.sender.id ||
-      !/^https?:$/.test(URL.parse(url)?.protocol ?? "")
-    ) {
+    const window = event === undefined ? undefined : findRegisteredWindow(event.sender.id);
+    if (window === undefined || !/^https?:$/.test(URL.parse(url)?.protocol ?? "")) {
       return null;
     }
-    const session = window.value.webContents.session;
+    const session = window.webContents.session;
     return yield* Effect.tryPromise({
       try: async () => {
         // Like an <img>, send the session's cookies.
