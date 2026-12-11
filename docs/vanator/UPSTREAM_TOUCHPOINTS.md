@@ -11,7 +11,7 @@ VENATOR extends upstream [T3 Code](https://github.com/pingdotgg/t3code) rather t
 - **Official Monochrome Palette:**
   - Pure White `#FFFFFF`
   - Silver `#D8DDE5`
-  - VENATOR Steel `#AEB6C2` (matches the VENATOR dark theme accent on `vanator/ui-venator-theme`)
+  - VENATOR Steel `#AEB6C2` (matches the VENATOR theme palette in `packages/shared/src/themePalettes.ts`)
   - Graphite `#262B33`
   - Charcoal `#101216`
 - Semantic UI status colors (warning, error, success, approval) are preserved for accessibility and security clarity.
