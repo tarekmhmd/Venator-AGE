@@ -108,6 +108,24 @@ describe("VENATOR native T3 Code autonomous execution & security boundaries", ()
     }
   });
 
+  it("runs an agent's own scratch script without a prompt but keeps deletes guarded", () => {
+    const brain =
+      "C:\\Users\\tarek\\.t3\\userdata\\providers\\antigravity\\abc\\antigravity-acp\\brain";
+    const script = makeExecuteRequest(`node ${brain}\\sess\\scratch\\merge-i18n.mjs`);
+
+    expect(acpPermissionDisposition(FULL_ACCESS_POLICY, script)).toBe("allow");
+    // Before: a script outside the thread's folders was held for the user (the Antigravity stall).
+    expect(acpRequestIsGuardedDelete(FULL_ACCESS_POLICY, script, "win32")).toBe(true);
+    // Now: the agent's own scratch area is a legitimate place to run its helper scripts from.
+    expect(acpRequestIsGuardedDelete(FULL_ACCESS_POLICY, script, "win32", [brain])).toBe(false);
+
+    // The grant is for running scripts only: deletes there, and scripts from anywhere else, still ask.
+    const del = makeExecuteRequest(`Remove-Item -Recurse -Force ${brain}\\sess`);
+    expect(acpRequestIsGuardedDelete(FULL_ACCESS_POLICY, del, "win32", [brain])).toBe(true);
+    const other = makeExecuteRequest("node C:\\Users\\tarek\\Downloads\\x.mjs");
+    expect(acpRequestIsGuardedDelete(FULL_ACCESS_POLICY, other, "win32", [brain])).toBe(true);
+  });
+
   it("keeps asking when a relative script path would escape the workspace if its cd failed", () => {
     // `cd sub; ..\..\x` still runs x from the original directory when the cd fails, so the guard
     // cannot tell it from an escape. The same work from the workspace root is allowed (test 3).
