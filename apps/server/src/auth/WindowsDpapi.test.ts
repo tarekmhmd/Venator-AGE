@@ -83,11 +83,17 @@ describe("WindowsDpapi", () => {
             const readBack = yield* store.get("provider-token");
             assert.deepEqual(Option.getOrThrow(readBack), plaintext);
 
-            // Legacy unframed plaintext file written by older builds remains readable.
+            // Legacy unframed plaintext file written by older builds remains readable
+            // and is transparently upgraded to DPAPI-framed ciphertext on disk.
             const legacyPlaintext = new TextEncoder().encode("legacy-pre-dpapi-token");
-            yield* fs.writeFile(path.join(config.secretsDir, "legacy-token.bin"), legacyPlaintext);
+            const legacyPath = path.join(config.secretsDir, "legacy-token.bin");
+            yield* fs.writeFile(legacyPath, legacyPlaintext);
             const legacyRead = yield* store.get("legacy-token");
             assert.deepEqual(Option.getOrThrow(legacyRead), legacyPlaintext);
+
+            const migratedOnDisk = yield* fs.readFile(legacyPath);
+            assert.isTrue(isWindowsDpapiProtected(migratedOnDisk));
+            assert.isFalse(Buffer.from(migratedOnDisk).includes(Buffer.from(legacyPlaintext)));
           }).pipe(Effect.provide(storeLayer));
         }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     );
