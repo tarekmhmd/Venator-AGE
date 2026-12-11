@@ -77,6 +77,7 @@ import { Tool } from "effect/ai";
 import { formatClaudeResumeCompactionQuestion } from "@t3tools/shared/claudeCompaction";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { claudeScratchRoots } from "@t3tools/shared/deleteGuard";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 
 import * as PortScanner from "../../preview/PortScanner.ts";
@@ -946,6 +947,60 @@ describe("ClaudeAdapterV2 PreToolUse delete guard", () => {
 
     // Non-delete command -> {}.
     assert.deepEqual(await invoke("Bash", "ls -la"), {});
+  });
+
+  it("lets a helper script run from Claude's own scratchpad but still blocks deletes and other scripts", async () => {
+    const platform = HostProcess.Platform.defaultValue();
+    const [scratchRoot] = claudeScratchRoots(platform);
+    assert.isDefined(scratchRoot);
+    const slash = (value: string) => value.replaceAll("\\", "/");
+    const cwd = platform === "win32" ? "C:/workspace/repo" : "/workspace/repo";
+    const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-opus-5-5",
+      },
+      nativeThreadId: "native-thread-scratch",
+      resume: false,
+      cwd,
+      mcpServers: { "t3-code": { type: "http" as const, url: "http://127.0.0.1/mcp" } },
+      filesTrashAvailable: true,
+      platform,
+      environment: {},
+    });
+    const hook = options.hooks?.PreToolUse?.[0]?.hooks[0];
+    assert.isDefined(hook);
+    const verdict = async (command: string) => {
+      const out = await hook!(
+        {
+          hook_event_name: "PreToolUse",
+          tool_name: "Bash",
+          tool_input: { command },
+          tool_use_id: "tool-1",
+          session_id: "native-thread-scratch",
+          transcript_path: "/transcript.jsonl",
+          cwd,
+        },
+        "tool-1",
+        { signal: new AbortController().signal },
+      );
+      const decision =
+        "hookSpecificOutput" in out && out.hookSpecificOutput?.hookEventName === "PreToolUse"
+          ? out.hookSpecificOutput.permissionDecision
+          : undefined;
+      return decision ?? "pass";
+    };
+    const script = `${slash(scratchRoot!)}/session/scratchpad/merge.mjs`;
+
+    // The scratch scripts that used to be blocked outright now run.
+    assert.equal(await verdict(`node "${script}"`), "pass");
+    // A delete is still judged against the workspace only, scratch or not.
+    assert.equal(await verdict(`rm -rf "${slash(scratchRoot!)}/session"`), "deny");
+    // A script from anywhere else is still blocked.
+    assert.equal(
+      await verdict(`node "${slash(NodePath.parse(scratchRoot!).root)}other/x.mjs"`),
+      "deny",
+    );
   });
 
   it("omits files_trash from deny reason and asks user when filesTrashAvailable is false", async () => {
