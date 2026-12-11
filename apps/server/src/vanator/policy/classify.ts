@@ -111,8 +111,8 @@ const FALSE_FLAG_STRINGS = new Set<string>(["", "false", "0", "no", "off"]);
 
 const SYSTEM_ADMIN_APPS = new Set<string>(["regedit", "mmc", "systemsettings"]);
 
-// T3 Code's own window, in its desktop app or in a browser tab.
-const HOST_APP_WINDOW_TITLE_RE = /\bT3 Code\b/i;
+// VENATOR's and T3 Code's own windows, in their desktop apps or in a browser tab.
+const HOST_APP_WINDOW_TITLE_RE = /\b(?:T3 Code|VENATOR)\b/i;
 
 const DESTRUCTIVE_SHORTCUTS = new Set<string>(["alt+f4", "delete+shift", "ctrl+delete+shift"]);
 
