@@ -157,4 +157,28 @@ describe("CustomizationRail", () => {
       (window as unknown as { desktopBridge?: unknown }).desktopBridge = original;
     }
   });
+
+  it("lists open windows and focuses the chosen one", async () => {
+    const focusWindow = vi.fn(async () => true);
+    const listWindows = vi.fn(async () => [
+      { id: 1, title: "Project A", focused: true },
+      { id: 2, title: "Project B", focused: false },
+    ]);
+    const original = (window as unknown as { desktopBridge?: unknown }).desktopBridge;
+    (window as unknown as { desktopBridge?: unknown }).desktopBridge = {
+      listWindows,
+      focusWindow,
+    };
+    const { screen } = await mount("/");
+    try {
+      await userEvent.click(screen.getByRole("button", { name: "Windows" }));
+      await expect.element(screen.getByText("Project A")).toBeVisible();
+      await userEvent.click(screen.getByText("Project B"));
+      await vi.waitFor(() => expect(focusWindow).toHaveBeenCalledWith(2));
+    } finally {
+      await screen.unmount();
+      screen.container.remove();
+      (window as unknown as { desktopBridge?: unknown }).desktopBridge = original;
+    }
+  });
 });
