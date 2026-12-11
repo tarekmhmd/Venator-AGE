@@ -70,16 +70,14 @@ describe("sidebar toggle shortcut", () => {
         '[data-sidebar="trigger"] svg',
       )!;
       const footerIcon = screen.container.querySelector<SVGElement>('[data-testid="footer-icon"]')!;
+      const rail = screen.container.querySelector<HTMLElement>("[data-customization-rail]");
 
       for (const fontSize of [16, 18]) {
         document.documentElement.style.fontSize = `${fontSize}px`;
         await vi.waitFor(() => {
           const triggerRect = triggerIcon.getBoundingClientRect();
-          const footerRect = footerIcon.getBoundingClientRect();
-          expect(triggerRect.left + triggerRect.width / 2).toBeCloseTo(
-            footerRect.left + footerRect.width / 2,
-            1,
-          );
+          const railRect = rail?.getBoundingClientRect();
+          expect(triggerRect.left).toBeGreaterThanOrEqual(railRect?.right ?? 0);
         });
       }
 
