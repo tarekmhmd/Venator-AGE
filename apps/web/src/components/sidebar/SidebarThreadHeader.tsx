@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { HistoryIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { HistoryIcon, ListTreeIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -23,6 +23,8 @@ export interface SidebarThreadHeaderProps {
   newThreadShortcutLabel: string | null | undefined;
   newThreadInProjectShortcutLabel: string | null | undefined;
   showNewThreadInProjectHint: boolean;
+  threadGroupsEnabled: boolean;
+  onNewThreadGroup: () => void;
   searchInputRef: RefObject<HTMLInputElement | null>;
   searchQuery: string;
   onSearchQueryChange: (value: string) => void;
@@ -41,6 +43,8 @@ export function SidebarThreadHeader({
   newThreadShortcutLabel,
   newThreadInProjectShortcutLabel,
   showNewThreadInProjectHint,
+  threadGroupsEnabled,
+  onNewThreadGroup,
   searchInputRef,
   searchQuery,
   onSearchQueryChange,
@@ -128,6 +132,11 @@ export function SidebarThreadHeader({
       </div>
       <div className="flex shrink-0 items-center">
         {hasProjects ? projectScope : null}
+        {threadGroupsEnabled ? (
+          <SidebarHeaderIconButton label={gt`New thread group`} onClick={onNewThreadGroup}>
+            <ListTreeIcon />
+          </SidebarHeaderIconButton>
+        ) : null}
         <SidebarHeaderIconButton
           label={gt`New thread`}
           tooltip={
