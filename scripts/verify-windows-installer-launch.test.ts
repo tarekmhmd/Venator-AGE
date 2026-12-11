@@ -1,24 +1,16 @@
-import * as NodeChildProcess from "node:child_process";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Path from "effect/Path";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as NodeEvents from "node:events";
-import * as NodePath from "node:path";
-import { assert, describe, it } from "vitest";
 
 import { runVerifyLaunch } from "./verify-windows-installer-launch.mjs";
 
-function makeFakeChild(options?: {
-  readonly exitCodeAfterMs?: { readonly code: number; readonly delayMs: number };
-  readonly killThrows?: Error;
-}) {
+function makeFakeChild(options?: { readonly killThrows?: Error }) {
   const emitter = new NodeEvents.EventEmitter();
   let killed = false;
   const stderr = new NodeEvents.EventEmitter();
-
-  if (options?.exitCodeAfterMs) {
-    setTimeout(() => {
-      stderr.emit("data", Buffer.from("simulated crash"));
-      emitter.emit("exit", options.exitCodeAfterMs!.code);
-    }, options.exitCodeAfterMs.delayMs);
-  }
 
   const child = Object.assign(emitter, {
     stderr,
@@ -31,6 +23,10 @@ function makeFakeChild(options?: {
     },
     wasKilled() {
       return killed;
+    },
+    crash(code: number) {
+      stderr.emit("data", Buffer.from("simulated crash"));
+      emitter.emit("exit", code);
     },
   });
   return child;
@@ -82,7 +78,7 @@ describe("verify-windows-installer-launch", () => {
   });
 
   it("returns non-zero and runs cleanup when subprocess exits prematurely", async () => {
-    const fakeChild = makeFakeChild({ exitCodeAfterMs: { code: 42, delayMs: 2 } });
+    const fakeChild = makeFakeChild();
 
     const result = await runVerifyLaunch({
       exePath: "C:\\fake\\VENATOR.exe",
@@ -90,11 +86,13 @@ describe("verify-windows-installer-launch", () => {
       shotPath: "C:\\fake\\shot.png",
       userDataDir: "C:\\fake\\userdata",
       maxWaitAttempts: 10,
-      pollIntervalMs: 5,
+      pollIntervalMs: 1,
       settleMs: 0,
       cleanupWaitMs: 0,
       spawnImpl: () => fakeChild,
       getJsonImpl: async () => {
+        // The process dies while CDP is still not answering; the next poll must notice it.
+        fakeChild.crash(42);
         throw new Error("ECONNREFUSED");
       },
     });
@@ -137,20 +135,24 @@ describe("verify-windows-installer-launch", () => {
     assert.equal(fakeChild.wasKilled(), true);
   });
 
-  it("propagates a non-zero exit code from the CLI entrypoint on failure", () => {
-    const scriptPath = NodePath.resolve(import.meta.dirname, "verify-windows-installer-launch.mjs");
-    let exitStatus: number | null = 0;
-    try {
-      NodeChildProcess.execFileSync(
-        process.execPath,
-        [scriptPath, "C:\\nonexistent\\missing-venator.exe", "19999", "shot.png", "userdata"],
-        { stdio: "pipe" },
+  it.live("propagates a non-zero exit code from the CLI entrypoint on failure", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const scriptPath = path.resolve(import.meta.dirname, "verify-windows-installer-launch.mjs");
+      const child = yield* spawner.spawn(
+        ChildProcess.make(process.execPath, [
+          scriptPath,
+          "C:\\nonexistent\\missing-venator.exe",
+          "19999",
+          "shot.png",
+          "userdata",
+        ]),
       );
-    } catch (error) {
-      exitStatus = (error as { status?: number }).status ?? null;
-    }
+      const code = yield* child.exitCode;
 
-    assert.notEqual(exitStatus, 0);
-    assert.equal(exitStatus, 1);
-  });
+      assert.notEqual(Number(code), 0);
+      assert.equal(Number(code), 1);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });
