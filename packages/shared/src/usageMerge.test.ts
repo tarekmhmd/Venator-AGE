@@ -2,6 +2,7 @@ import {
   USAGE_CONTRACT_VERSION,
   USAGE_MERGE_COMPATIBLE_SINCE,
   type EnvironmentId,
+  type ProviderInstanceId,
   type UsageBucket,
   type UsageDay,
   type UsageProviderKind,
@@ -45,6 +46,7 @@ function summary(
     volumeId?: string;
     physicalSourceId?: string;
     distinctSessions?: number;
+    instanceIds?: readonly string[];
   }[],
   contractVersion: number = USAGE_CONTRACT_VERSION,
 ): UsageSummary {
@@ -71,6 +73,9 @@ function summary(
       malformedRecords: 0,
       distinctSessions: source.distinctSessions ?? 1,
       message: null,
+      ...(source.instanceIds === undefined
+        ? {}
+        : { instanceIds: source.instanceIds.map((id) => id as ProviderInstanceId) }),
     })),
     pricing: { status: "fresh", source: "litellm", fetchedAt: null, knownModels: 10 },
     scanDurationMs: 1,
@@ -362,5 +367,132 @@ describe("mergeUsage", () => {
         expect(merged.duplicateSources).toEqual([`windows: ${windows.homePath}`]);
       }
     });
+  });
+});
+
+describe("mergeUsage per account", () => {
+  const personal = {
+    provider: "claude" as const,
+    hostId: "pc",
+    homePath: "/home/a/.claude/projects",
+    instanceIds: ["claudeAgent"],
+  };
+  const work = {
+    provider: "claude" as const,
+    hostId: "pc",
+    homePath: "/home/a/.claude-work/projects",
+    instanceIds: ["claude_work"],
+  };
+
+  it("splits one provider's usage between its accounts", () => {
+    const merged = mergeUsage(
+      [
+        environment(
+          "env-a",
+          summary(
+            [
+              bucket({ sourcePath: personal.homePath, costUsd: 3, records: 2 }),
+              bucket({
+                sourcePath: work.homePath,
+                costUsd: 7,
+                records: 4,
+                costSource: "providerReported",
+              }),
+              bucket({ sourcePath: work.homePath, day: "2026-08-08" as UsageDay, costUsd: 1 }),
+            ],
+            [personal, work],
+          ),
+        ),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+
+    expect(merged.providers).toHaveLength(1);
+    expect(
+      merged.accounts.map(({ instanceIds, attribution, costUsd, records }) => ({
+        instanceIds,
+        attribution,
+        costUsd,
+        records,
+      })),
+    ).toEqual([
+      { instanceIds: ["claude_work"], attribution: "account", costUsd: 8, records: 9 },
+      { instanceIds: ["claudeAgent"], attribution: "account", costUsd: 3, records: 2 },
+    ]);
+    expect(merged.accounts[0]?.providerReportedRecords).toBe(4);
+    expect(merged.accounts.reduce((sum, account) => sum + account.costUsd, 0)).toBe(
+      merged.providers[0]?.costUsd,
+    );
+  });
+
+  it("keeps usage of accounts sharing one directory together instead of guessing a split", () => {
+    const shared = { ...personal, instanceIds: ["claudeAgent", "claude_work"] };
+    const merged = mergeUsage(
+      [environment("env-a", summary([bucket({ sourcePath: shared.homePath })], [shared]))],
+      USAGE_CONTRACT_VERSION,
+    );
+    expect(merged.accounts).toHaveLength(1);
+    expect(merged.accounts[0]?.attribution).toBe("shared");
+    expect(merged.accounts[0]?.instanceIds).toEqual(["claudeAgent", "claude_work"]);
+  });
+
+  it("reports usage without account identity as unattributed, not as some account", () => {
+    const anonymous = { provider: "claude" as const, hostId: "pc", homePath: "/old/.claude" };
+    const merged = mergeUsage(
+      [
+        environment(
+          "env-a",
+          summary(
+            [
+              bucket({ sourcePath: anonymous.homePath, costUsd: 2 }),
+              bucket({ sourcePath: personal.homePath, costUsd: 5 }),
+            ],
+            [anonymous, personal],
+          ),
+        ),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+    expect(
+      merged.accounts.map(({ attribution, instanceIds, costUsd }) => ({
+        attribution,
+        instanceIds,
+        costUsd,
+      })),
+    ).toEqual([
+      { attribution: "account", instanceIds: ["claudeAgent"], costUsd: 5 },
+      { attribution: "unattributed", instanceIds: [], costUsd: 2 },
+    ]);
+  });
+
+  it("attributes a bucket without a source path only when its provider has one source", () => {
+    const one = mergeUsage(
+      [environment("env-a", summary([bucket()], [personal]))],
+      USAGE_CONTRACT_VERSION,
+    );
+    expect(one.accounts[0]?.instanceIds).toEqual(["claudeAgent"]);
+
+    const two = mergeUsage(
+      [environment("env-a", summary([bucket()], [personal, work]))],
+      USAGE_CONTRACT_VERSION,
+    );
+    expect(two.accounts[0]?.attribution).toBe("unattributed");
+  });
+
+  it("keeps same-named instances on different environments apart", () => {
+    const merged = mergeUsage(
+      [
+        environment("env-a", summary([bucket({ sourcePath: personal.homePath })], [personal])),
+        environment(
+          "env-b",
+          summary([bucket({ sourcePath: personal.homePath })], [{ ...personal, hostId: "laptop" }]),
+        ),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+    expect(merged.accounts.map((account) => account.environmentId).sort()).toEqual([
+      "env-a",
+      "env-b",
+    ]);
   });
 });
