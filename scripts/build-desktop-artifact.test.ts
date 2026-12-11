@@ -413,6 +413,27 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect(
+    "uses VENATOR installer filename while preserving com.t3tools.t3code appId on Windows",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* createBuildConfig(
+          "win",
+          "nsis",
+          "0.1.15",
+          false,
+          false,
+          undefined,
+          undefined,
+        );
+        assert.equal(config.appId, "com.t3tools.t3code");
+        assert.equal(
+          (config.win as { artifactName: string }).artifactName,
+          "VENATOR-${version}-${arch}.${ext}",
+        );
+      }),
+  );
+
   // pnpm writes "set this to true or false" placeholders into allowBuilds when a
   // tarball changes. pnpm ignores them, but the release build decode rejects them.
   it.effect("decodes the repo allowBuilds and every file: tarball it names exists", () =>
@@ -781,6 +802,36 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.isAbove(error.fileCount ?? 0, 2);
       }),
     ),
+  );
+
+  it.effect(
+    "excludes resources/server-compile-cache from the Windows payload file-count budget",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const fixture = yield* makeWindowsPayloadFixture({ copyUnpackedNatives: true });
+          const cacheDir = path.join(fixture.packagedAppDir, "resources", "server-compile-cache");
+          yield* fs.makeDirectory(cacheDir, { recursive: true });
+          yield* fs.writeFileString(path.join(cacheDir, "manifest.json"), '{"format":1}');
+          for (let i = 0; i < WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT + 10; i += 1) {
+            yield* fs.writeFileString(
+              path.join(cacheDir, i.toString(16).padStart(8, "0")),
+              "bytecode",
+            );
+          }
+
+          const result = yield* validateWindowsPackagedPayload({
+            stageDistDir: fixture.stageDistDir,
+            appExecutableName: fixture.appExecutableName,
+            targetArch: "x64",
+            appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
+          });
+
+          assert.isBelow(result.fileCount, WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT);
+        }),
+      ).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
   it.effect("rejects a sidecar whose extracted server bundle cannot resolve", () =>
