@@ -663,6 +663,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   const displayMediaHandlerSessions = new WeakSet<Session>();
   let frameCaptureWindowOpen = true;
   let currentMainWindow: BrowserWindow | undefined;
+  const tabHostWebContentsIds = new Map<string, number>();
   /** Guests this window's toolbar, shortcut or mouse buttons are leaving, until the navigation starts or the page blocks it. */
   const leavingGuests = new Set<number>();
   let mainWindowCleanupFiber: Fiber.Fiber<void, never> | undefined;
@@ -901,13 +902,16 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     );
   });
 
-  const stopAllRecordings = Effect.fn("PreviewManager.stopAllRecordings")(function* () {
-    pendingRecording = null;
+  const stopAllRecordings = Effect.fn("PreviewManager.stopAllRecordings")(function* (
+    includeTab: (tabId: string) => boolean = () => true,
+  ) {
+    if (pendingRecording !== null && includeTab(pendingRecording.tabId)) pendingRecording = null;
     const sessions = yield* SynchronizedRef.get(frameCaptureSessionsRef);
-    yield* Effect.forEach(sessions.keys(), (tabId) => stopFrameCapture(tabId, "recording"), {
-      concurrency: "unbounded",
-      discard: true,
-    });
+    yield* Effect.forEach(
+      [...sessions.keys()].filter(includeTab),
+      (tabId) => stopFrameCapture(tabId, "recording"),
+      { concurrency: "unbounded", discard: true },
+    );
   });
 
   const deliverEvent = (
@@ -1848,15 +1852,36 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         yield* Ref.set(mainWindowRef, Option.some(window));
         currentMainWindow = window;
         frameCaptureWindowOpen = true;
+        const hostWebContentsId = window.webContents.id;
         window.once("closed", () => {
           if (currentMainWindow !== window) return;
           currentMainWindow = undefined;
           frameCaptureWindowOpen = false;
+          // Tabs hosted by another window (a survivor that becomes main) keep their sessions.
+          const hostedByClosedWindow = (tabId: string) => {
+            const host = tabHostWebContentsIds.get(tabId);
+            return host === undefined || host === hostWebContentsId;
+          };
           mainWindowCleanupFiber = runFork(
-            Effect.all([closeAllPictureInPicture(), stopAllRecordings()], {
-              concurrency: "unbounded",
-              discard: true,
-            }).pipe(Effect.ignore),
+            Effect.all(
+              [
+                closeAllPictureInPicture(hostedByClosedWindow),
+                stopAllRecordings(hostedByClosedWindow),
+              ],
+              {
+                concurrency: "unbounded",
+                discard: true,
+              },
+            ).pipe(
+              Effect.ignore,
+              Effect.ensuring(
+                Effect.sync(() => {
+                  for (const [tabId, host] of tabHostWebContentsIds) {
+                    if (host === hostWebContentsId) tabHostWebContentsIds.delete(tabId);
+                  }
+                }),
+              ),
+            ),
           );
         });
         return [undefined, sessions] as const;
@@ -2021,6 +2046,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       return yield* new PreviewWebContentsNotFoundError({ tabId, webContentsId });
     }
     yield* rendererHistory.register(wc, { surface: "preview", tabId });
+    if (wc.hostWebContents != null) tabHostWebContentsIds.set(tabId, wc.hostWebContents.id);
     const attached = yield* Ref.get(attachedRef);
     const annotationTheme = yield* Ref.get(annotationThemeRef);
     const currentAttachment = attached.get(webContentsId);
@@ -3252,15 +3278,15 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     yield* pictureInPictureMutationSemaphore.withPermit(closePictureInPictureUnlocked(tabId));
   });
 
-  const closeAllPictureInPicture = Effect.fn("PreviewManager.closeAllPictureInPicture")(
-    function* () {
-      const sessions = yield* SynchronizedRef.get(pictureInPictureSessionsRef);
-      yield* Effect.forEach(sessions.keys(), closePictureInPicture, {
-        concurrency: "unbounded",
-        discard: true,
-      });
-    },
-  );
+  const closeAllPictureInPicture = Effect.fn("PreviewManager.closeAllPictureInPicture")(function* (
+    includeTab: (tabId: string) => boolean = () => true,
+  ) {
+    const sessions = yield* SynchronizedRef.get(pictureInPictureSessionsRef);
+    yield* Effect.forEach([...sessions.keys()].filter(includeTab), closePictureInPicture, {
+      concurrency: "unbounded",
+      discard: true,
+    });
+  });
 
   const openPictureInPicture = Effect.fn("PreviewManager.openPictureInPicture")(function* (
     tabId: string,
