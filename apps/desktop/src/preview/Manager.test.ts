@@ -29,6 +29,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import { registerWindowSender } from "../ipc/WindowRegistry.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import * as BrowserSession from "./BrowserSession.ts";
 import * as DesktopBrowserHost from "./DesktopBrowserHost.ts";
@@ -1515,6 +1516,40 @@ describe("PreviewManager", () => {
       yield* manager.closeTab("tab_1");
       expect(yield* nextType).toBe("detached");
     }).pipe(Effect.provide(managerLayer())),
+  );
+
+  effectIt.effect(
+    "accepts a webview hosted by any registered window and still refuses an unknown host",
+    () =>
+      Effect.gen(function* () {
+        const capturePage = vi.fn(async () => makeStillImage());
+        const firstHost = makeTestHostWebContents();
+        const secondHost = { ...makeTestHostWebContents(), id: 8 };
+        const strangerHost = { ...makeTestHostWebContents(), id: 99 };
+        const inSecondWindow = makeTestPreviewWebContents(capturePage, 42, secondHost);
+        const inStrangerWindow = makeTestPreviewWebContents(capturePage, 43, strangerHost);
+        fromId.mockImplementation((id) =>
+          id === 42 ? inSecondWindow : id === 43 ? inStrangerWindow : null,
+        );
+        const manager = yield* PreviewManager.PreviewManager;
+        yield* manager.setMainWindow({
+          isDestroyed: () => false,
+          once: vi.fn(),
+          webContents: firstHost,
+        } as never);
+        const unregister = registerWindowSender({
+          isDestroyed: () => false,
+          webContents: secondHost,
+        } as never);
+        yield* Effect.addFinalizer(() => Effect.sync(unregister));
+
+        yield* manager.createTab("tab_second_window");
+        yield* manager.registerWebview("tab_second_window", 42);
+
+        yield* manager.createTab("tab_stranger_window");
+        const refusal = yield* Effect.flip(manager.registerWebview("tab_stranger_window", 43));
+        expect(refusal._tag).toBe("PreviewWebContentsNotFoundError");
+      }).pipe(Effect.provide(managerLayer())),
   );
 
   effectIt.effect(
