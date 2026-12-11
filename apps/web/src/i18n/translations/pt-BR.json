@@ -7604,6 +7604,16 @@
   "f906ba3bce82a8b7": "Importar contexto para uma nova conversa",
   "d4a6dda40fa4038d": "Continuando…",
   "3edc1222b4ff5c6a": "Continuar a thread original",
+  "8bb233246bd327a6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["1 conversa encontrada em ", ["path"]],
+        "other": [["count"], " conversas encontradas em ", ["path"]]
+      }
+    ]
+  ],
   "0e79b7a6508a6286": "Depois",
   "363b9991fa23d36b": [
     "Pule a instalação se você já tem o ",
