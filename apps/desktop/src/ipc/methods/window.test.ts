@@ -33,6 +33,7 @@ import * as ElectronDialog from "../../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
+import { registerWindowSender } from "../WindowRegistry.ts";
 import {
   getLocalEnvironmentBootstraps,
   installRelayTelemetryEnabled,
@@ -423,7 +424,15 @@ describe("syncHtmlFullscreen", () => {
         if (event === "leave-full-screen") leaveListeners.push(listener);
       },
     } as unknown as Electron.BrowserWindow;
-    const layer = Layer.mock(ElectronWindow.ElectronWindow)({ main: Effect.succeedSome(window) });
+    const layer = Layer.mergeAll(
+      Layer.mock(ElectronWindow.ElectronWindow)({ main: Effect.succeedSome(window) }),
+      Layer.effectDiscard(
+        Effect.acquireRelease(
+          Effect.sync(() => registerWindowSender(window)),
+          (unregister) => Effect.sync(unregister),
+        ),
+      ),
+    );
     return { window, setFullScreen, finishExit, layer };
   };
   const fromMainRenderer = { sender: { id: 1 } };
