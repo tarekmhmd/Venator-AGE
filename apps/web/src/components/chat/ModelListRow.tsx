@@ -20,6 +20,8 @@ export const ModelListRow = memo(function ModelListRow(props: {
   instanceId: ProviderInstanceId;
   driverKind: ProviderDriverKind;
   providerDisplayName: string;
+  /** Names the account when the list mixes models from several instances. */
+  accountLabel?: string | undefined;
   providerAccentColor?: string | undefined;
   acpRegistryAgentId?: string | undefined;
   acpRegistryIconUrl?: string | undefined;
@@ -85,6 +87,14 @@ export const ModelListRow = memo(function ModelListRow(props: {
         {props.subProvider ? (
           <span className="min-w-0 shrink truncate text-xs text-muted-foreground/70">
             {props.subProvider}
+          </span>
+        ) : null}
+        {props.accountLabel ? (
+          <span
+            data-model-list-row-account="true"
+            className="min-w-0 shrink truncate text-xs text-muted-foreground/70"
+          >
+            {props.accountLabel}
           </span>
         ) : null}
         {props.showNewBadge ? (
