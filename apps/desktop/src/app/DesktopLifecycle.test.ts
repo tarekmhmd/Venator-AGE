@@ -108,6 +108,9 @@ function layerDesktopWindow(
     revealThreadPopout: () => Effect.void,
     runMainContentsCommand: () => Effect.void,
     syncAppearance: Effect.void,
+    openNewWindow: Effect.die("unexpected new window"),
+    listWindows: Effect.succeed([]),
+    focusWindow: () => Effect.succeed(false),
   });
 }
 
