@@ -55,6 +55,7 @@ import { safariPermissionCheck } from "../../preview/BrowserImport/SafariPermiss
 import { m } from "../../i18n/messages.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
+import { isRegisteredWindowSender } from "../WindowRegistry.ts";
 import {
   extractDistroFromUncPath,
   resolveWslPickFolderDefaultPath,
@@ -575,6 +576,59 @@ export const revealWindow = DesktopIpc.makeIpcMethod({
       return;
     }
     yield* electronWindow.reveal(window.value);
+  }),
+});
+
+const WindowSummary = Schema.Struct({
+  id: Schema.Number,
+  title: Schema.String,
+  focused: Schema.Boolean,
+});
+
+// Window management is only for the app's own renderers: the sender must be a registered
+// VENATOR window (BrowserWindow.fromWebContents of the sender), never a webview or pop-out.
+const isRegisteredSender = (event: DesktopIpc.DesktopIpcInvokeEvent | undefined) =>
+  event !== undefined && isRegisteredWindowSender(event);
+
+export const openNewWindow = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.OPEN_NEW_WINDOW_CHANNEL,
+  payload: Schema.Undefined,
+  result: Schema.Struct({ windowId: Schema.Number }),
+  handler: Effect.fn("desktop.ipc.window.openNewWindow")(function* (_input, event) {
+    if (!isRegisteredSender(event)) {
+      return yield* new DesktopIpc.DesktopIpcUntrustedSenderError({
+        channel: IpcChannels.OPEN_NEW_WINDOW_CHANNEL,
+      });
+    }
+    return yield* (yield* DesktopWindow.DesktopWindow).openNewWindow;
+  }),
+});
+
+export const listWindows = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.LIST_WINDOWS_CHANNEL,
+  payload: Schema.Undefined,
+  result: Schema.Array(WindowSummary),
+  handler: Effect.fn("desktop.ipc.window.listWindows")(function* (_input, event) {
+    if (!isRegisteredSender(event)) {
+      return yield* new DesktopIpc.DesktopIpcUntrustedSenderError({
+        channel: IpcChannels.LIST_WINDOWS_CHANNEL,
+      });
+    }
+    return yield* (yield* DesktopWindow.DesktopWindow).listWindows;
+  }),
+});
+
+export const focusWindow = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.FOCUS_WINDOW_CHANNEL,
+  payload: Schema.Number,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.focusWindow")(function* (windowId, event) {
+    if (!isRegisteredSender(event)) {
+      return yield* new DesktopIpc.DesktopIpcUntrustedSenderError({
+        channel: IpcChannels.FOCUS_WINDOW_CHANNEL,
+      });
+    }
+    return yield* (yield* DesktopWindow.DesktopWindow).focusWindow(windowId);
   }),
 });
 
