@@ -160,8 +160,8 @@ export function AppearanceSettingsPanel() {
       chatBackgroundOpacity: DEFAULT_UNIFIED_SETTINGS.chatBackgroundOpacity,
       chatBackgroundOverlay: DEFAULT_UNIFIED_SETTINGS.chatBackgroundOverlay,
       fontSizeInterface: DEFAULT_UNIFIED_SETTINGS.fontSizeInterface,
-      fontSizeChat: DEFAULT_UNIFIED_SETTINGS.fontSizeChat,
-      fontSizeEditor: DEFAULT_UNIFIED_SETTINGS.fontSizeEditor,
+      fontSizePrompt: DEFAULT_UNIFIED_SETTINGS.fontSizePrompt,
+      fontSizeCode: DEFAULT_UNIFIED_SETTINGS.fontSizeCode,
       fontSizeTerminal: DEFAULT_UNIFIED_SETTINGS.fontSizeTerminal,
     });
     setTheme("venator");
