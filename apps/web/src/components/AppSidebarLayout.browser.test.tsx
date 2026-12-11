@@ -96,4 +96,40 @@ describe("sidebar toggle shortcut", () => {
       document.documentElement.style.fontSize = previousFontSize;
     }
   });
+
+  it("starts the thread sidebar after the rail so every rail button can be clicked", async () => {
+    await page.viewport(1280, 800);
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    await using screen = await render(
+      <AppSidebarLayout>
+        <div />
+      </AppSidebarLayout>,
+    );
+
+    const rail = screen.container.querySelector<HTMLElement>("[data-customization-rail]")!;
+    const sidebar = screen.container.querySelector<HTMLElement>('[data-slot="sidebar-container"]')!;
+    const wrapper = screen.container.querySelector('[data-slot="sidebar-wrapper"]')!;
+    // An earlier test leaves the sidebar collapsed, which would hide it off screen.
+    if (wrapper.getAttribute("data-sidebar-state") === "collapsed") {
+      await userEvent.click(
+        screen.container.querySelector<HTMLElement>('[data-sidebar="trigger"]')!,
+      );
+    }
+    await vi.waitFor(() => expect(wrapper.getAttribute("data-sidebar-state")).toBe("expanded"));
+    await vi.waitFor(() => {
+      expect(sidebar.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+        rail.getBoundingClientRect().right,
+      );
+    });
+
+    const buttons = [...rail.querySelectorAll<HTMLElement>("button")];
+    expect(buttons.length).toBeGreaterThanOrEqual(8);
+    for (const button of buttons) {
+      const box = button.getBoundingClientRect();
+      const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      expect(button === top || button.contains(top), button.getAttribute("aria-label") ?? "").toBe(
+        true,
+      );
+    }
+  });
 });
