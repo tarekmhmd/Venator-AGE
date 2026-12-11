@@ -3823,6 +3823,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   projectGroups.length,
                 )
               }
+              threadGroupsEnabled={connectedEnvironmentIds.some(readEnvironmentThreadGroupsEnabled)}
+              onNewThreadGroup={() => openThreadGroupDialog({ kind: "add", threads: [] })}
               searchInputRef={threadSearchInputRef}
               searchQuery={threadSearchQuery}
               onSearchQueryChange={(value) => {
