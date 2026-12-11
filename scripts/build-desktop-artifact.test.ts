@@ -414,19 +414,19 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
   );
 
   it.effect(
-    "uses VENATOR installer filename while preserving com.t3tools.t3code appId on Windows",
+    "uses VENATOR installer filename and isolated com.venator.desktop appId on Windows for side-by-side installation",
     () =>
       Effect.gen(function* () {
         const config = yield* createBuildConfig(
           "win",
           "nsis",
-          "0.1.15",
+          "1.0.0",
           false,
           false,
           undefined,
           undefined,
         );
-        assert.equal(config.appId, "com.t3tools.t3code");
+        assert.equal(config.appId, "com.venator.desktop");
         assert.equal(
           (config.win as { artifactName: string }).artifactName,
           "VENATOR-${version}-${arch}.${ext}",
@@ -946,7 +946,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     });
 
     assert.deepStrictEqual(configuration, {
-      appId: "com.t3tools.t3code",
+      appId: "com.venator.desktop",
       teamId: "ABC1234567",
       rpDomains: ["example.clerk.accounts.dev"],
       provisioningProfilePath: "/tmp/t3code.provisionprofile",
@@ -969,7 +969,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       "clerk.example.com",
       "example.clerk.accounts.dev",
     ]);
-    assert.include(entitlements, "<string>ABC1234567.com.t3tools.t3code</string>");
+    assert.include(entitlements, "<string>ABC1234567.com.venator.desktop</string>");
     assert.include(entitlements, "<string>webcredentials:clerk.example.com</string>");
     assert.include(entitlements, "<string>webcredentials:example.clerk.accounts.dev</string>");
     assert.include(entitlements, "<key>com.apple.security.cs.allow-jit</key>");
