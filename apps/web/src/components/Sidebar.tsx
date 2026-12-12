@@ -275,6 +275,7 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+import { openImportThreadsDialog } from "./ImportThreadsDialog";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
   composerDraftHasUserContent,
@@ -3552,6 +3553,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               }
               threadGroupsEnabled={connectedEnvironmentIds.some(readEnvironmentThreadGroupsEnabled)}
               onNewThreadGroup={() => openThreadGroupDialog({ kind: "add", threads: [] })}
+              onImportThreads={() => {
+                if (isMobile) setOpenMobile(false);
+                const activeRef =
+                  newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
+                if (activeRef?.projectId) {
+                  openImportThreadsDialog({
+                    environmentId: activeRef.environmentId,
+                    projectId: activeRef.projectId,
+                  });
+                  return;
+                }
+                if (newThreadContext.defaultProjectRef) {
+                  openImportThreadsDialog({
+                    environmentId: newThreadContext.defaultProjectRef.environmentId,
+                    projectId: newThreadContext.defaultProjectRef.projectId,
+                  });
+                  return;
+                }
+                openImportThreadsDialog();
+              }}
               searchInputRef={threadSearchInputRef}
               searchQuery={threadSearchQuery}
               onSearchQueryChange={(value) => {
