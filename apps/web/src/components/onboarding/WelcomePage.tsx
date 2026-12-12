@@ -1644,11 +1644,19 @@ function useProjectImport({
 
   const { available: candidates, recent: recentActive } = partitionOnboardingProjects(
     scans.flatMap((scan) =>
-      (scan.data?.candidates ?? []).map((candidate) => ({
-        ...candidate,
-        environmentId: scan.environmentId,
-        key: onboardingProjectKey(scan.environmentId, candidate.path),
-      })),
+      (scan.data?.candidates ?? []).flatMap((candidate) => {
+        // Onboarding only continues native agent sessions; T3 Code threads are copied via Import threads.
+        const onboardingSources = candidate.sources.filter((source) => source !== "t3code");
+        if (onboardingSources.length === 0) return [];
+        return [
+          {
+            ...candidate,
+            sources: onboardingSources,
+            environmentId: scan.environmentId,
+            key: onboardingProjectKey(scan.environmentId, candidate.path),
+          },
+        ];
+      }),
     ),
   );
   // Projects already in T3 Code stay in the list, but reopening the page does not import their
@@ -2084,7 +2092,8 @@ function ImportCandidateRow({
   );
 }
 
-const IMPORT_SOURCE_NAMES: Record<AgentSessionSource, string> = {
+const WELCOME_IMPORT_SOURCES = ["claudeAgent", "codex", "pi"] as const;
+const IMPORT_SOURCE_NAMES: Record<(typeof WELCOME_IMPORT_SOURCES)[number], string> = {
   claudeAgent: "Claude Code",
   codex: "Codex",
   pi: "Pi",
@@ -2092,7 +2101,7 @@ const IMPORT_SOURCE_NAMES: Record<AgentSessionSource, string> = {
 // The scan reads only agents that are turned on, so name only those.
 function useImportSourcesLabel(environmentId: EnvironmentId) {
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
-  const sources = AgentSessionSource.literals.filter((source) =>
+  const sources = WELCOME_IMPORT_SOURCES.filter((source) =>
     providers?.some((provider) => provider.enabled && provider.driver === source),
   );
   return {
@@ -2124,7 +2133,7 @@ function ImportRowMeta({
         : relative.value;
   return (
     <span className="ml-auto grid shrink-0 grid-cols-[1rem_1rem_1rem_2.5rem_2.25rem] items-center gap-x-1 text-xs text-muted-foreground tabular-nums">
-      {AgentSessionSource.literals.map((source) => (
+      {WELCOME_IMPORT_SOURCES.map((source) => (
         <span key={source} className="flex size-4 items-center justify-center">
           {sources?.includes(source) ? (
             <span role="img" aria-label={IMPORT_SOURCE_NAMES[source]}>
