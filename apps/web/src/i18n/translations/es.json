@@ -7629,6 +7629,46 @@
   "8c86aa28b9e4e3b8": "Continue original session",
   "133c48a3ebc5a98d": "Could not copy the selected sessions. Their original conversations were left untouched.",
   "2878bf908256470e": "Could not continue the selected sessions. Their original conversations were left untouched.",
+  "e11f1de0780ec65b": [
+    [
+      "imported",
+      "plural",
+      {
+        "one": [["imported"], " session imported"],
+        "other": [["imported"], " sessions imported"]
+      }
+    ],
+    ", ",
+    [
+      "skipped",
+      "plural",
+      {
+        "one": [["skipped"], " could not be imported. See the server log."],
+        "other": [["skipped"], " could not be imported. See the server log."]
+      }
+    ]
+  ],
+  "1bf4cb07b12e8bfc": [
+    [
+      "skipped",
+      "plural",
+      {
+        "one": "1 selected session could not be imported. See the server log.",
+        "other": [["skipped"], " selected sessions could not be imported. See the server log."]
+      }
+    ]
+  ],
+  "b47ca00a48eb7cad": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 selected session was already copied into this project.",
+        "other": [["count"], " selected sessions were already copied into this project."]
+      }
+    ]
+  ],
+  "9766336d65ea261d": "No selected sessions were imported.",
   "e523781c6c5812a5": "Filter sessions",
   "7a06c344a44a1337": "No seleccionar nada",
   "9dd213c5175c8eca": "Seleccionar todo",
@@ -7679,16 +7719,6 @@
           ["count"],
           " selected sessions cannot be resumed natively. Use Copy into a new conversation instead."
         ]
-      }
-    ]
-  ],
-  "b47ca00a48eb7cad": [
-    [
-      "count",
-      "plural",
-      {
-        "one": "1 selected session was already copied into this project.",
-        "other": [["count"], " selected sessions were already copied into this project."]
       }
     ]
   ],
