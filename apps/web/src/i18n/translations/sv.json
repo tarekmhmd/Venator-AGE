@@ -6707,6 +6707,8 @@
   "abd95723403df0ca": ["Ny tråd i ", ["project"]],
   "7ad1ff3a368cfe88": "Ny tråd i...",
   "571ffaa4bc0b1432": "Ny tråd utan projekt",
+  "f472c6cd157d4d7a": "Importera trådar",
+  "eb45f57937e9d20b": "Continue or copy conversations from Claude Code, Codex, Pi, or T3 Code",
   "9a9813c9ac981d18": "Triagera ett ärende",
   "e11e974339bb75ad": "En agent undersöker ett problem i T3 Code och hjälper till att skapa ett ärende",
   "cfbdf75fdb0c8102": "Anpassat gränssnitt",
@@ -6969,7 +6971,6 @@
   "9c170b740c6ee6ef": "Allmänna inställningar",
   "b4030b5e5856e9dd": "Profiler och agenter",
   "ad316fcbc8c3b93e": "Anpassning och inställningar",
-  "f472c6cd157d4d7a": "Importera trådar",
   "957eba58a87e9277": "Nytt fönster",
   "e1406cb6c1428090": "Välj ett giltigt datum och en giltig tid i framtiden.",
   "578d93cf12c118e9": "Ange en positiv varaktighet.",
@@ -7534,37 +7535,119 @@
   "c65de112b48a66ed": "Lägg till parkopplingslänk",
   "bc8ab792af1d656f": "Kör på din dator:",
   "0ba14e4e920cfa00": "Eller ladda ned skrivbordsappen",
-  "8381b2efef5332ad": "Det gick inte att fortsätta den valda tråden. Dess ursprungliga historik lämnades orörd.",
-  "1b0ccb93c68557da": "Öppna ett projekt innan du importerar kontext till en ny konversation.",
-  "2a16d6f5ed013e51": "Det gick inte att öppna en ny konversation. Den ursprungliga tråden lämnades orörd.",
-  "4d06464be65262c7": "Hämta konversationer från Claude Code, Codex, Antigravity eller T3 Code till VENATOR. Välj om du vill fortsätta den ursprungliga tråden eller kopiera dess kontext till en ny konversation.",
-  "f90f0350d232b28f": "Filtrera trådar",
-  "7a06c344a44a1337": "Avmarkera allt",
-  "9dd213c5175c8eca": "Markera allt",
-  "9cec2fd3183ff871": "Letar efter konversationer från andra agenter…",
-  "fb2a588454b9c131": "Inga konversationer från andra agenter hittades.",
-  "2548c3e6d3e1982f": "Inga trådar matchar det här filtret.",
+  "a5f7a2be213b6c6b": "Bring conversations from Claude Code, Codex, Pi, or T3 Code into VENATOR. Choose whether to continue the original session or copy its full history into a new conversation.",
+  "fcc3128b08de70fe": "Välj ett projekt",
+  "e7b0ce2498bfc59a": "VENATOR projects",
+  "4b05e193aa384955": "Other folders with agent sessions",
   "cc81d7aa968a3238": "Inget VENATOR-projekt",
-  "30bcaabf1f86e672": "1 meddelande",
-  "3bb6342e50a484e9": [["_gt_1"], " meddelanden"],
-  "7f96f0518e0df029": "När du fortsätter en tråd importeras dess historik till dess VENATOR-projekt. Att importera kontext skapar bara ett nytt utkast; den ursprungliga konversationen ändras, flyttas eller raderas aldrig.",
-  "554e21b8e7c3695c": "1 vald",
-  "e0a9f98e9040737d": [["_gt_1"], " valda"],
-  "744985ab3a0d1e4e": "Avbryt",
-  "e544353b2d8a5979": "Öppnar…",
-  "f906ba3bce82a8b7": "Importera kontext till ny konversation",
-  "d4a6dda40fa4038d": "Fortsätter…",
-  "3edc1222b4ff5c6a": "Fortsätt den ursprungliga tråden",
-  "8bb233246bd327a6": [
+  "eeadc1f1dae8b855": [
     [
       "count",
       "plural",
       {
-        "one": ["1 konversation hittades i ", ["path"]],
-        "other": [["count"], " konversationer hittades i ", ["path"]]
+        "one": [
+          "Add ",
+          ["path"],
+          " as a VENATOR project before importing its 1 discovered session."
+        ],
+        "other": [
+          "Add ",
+          ["path"],
+          " as a VENATOR project before importing its ",
+          ["count"],
+          " discovered sessions."
+        ]
       }
     ]
   ],
+  "1fe08524581b7411": "Looking for projects and agent sessions…",
+  "1d4ff4374f343b9b": "No VENATOR project is open yet. Add a project folder first to list and import its sessions.",
+  "48f790c472697fee": "Importing reads the source conversation without modifying, moving, or deleting it.",
+  "744985ab3a0d1e4e": "Avbryt",
+  "00b5a800644e1026": "Copy into a new conversation",
+  "8c86aa28b9e4e3b8": "Continue original session",
+  "133c48a3ebc5a98d": "Could not copy the selected sessions. Their original conversations were left untouched.",
+  "2878bf908256470e": "Could not continue the selected sessions. Their original conversations were left untouched.",
+  "e523781c6c5812a5": "Filter sessions",
+  "7a06c344a44a1337": "Avmarkera allt",
+  "9dd213c5175c8eca": "Markera allt",
+  "03245276525723fe": "Refresh sessions",
+  "f3df3ef84126e598": "Loading sessions…",
+  "6958c12e7c5bf16f": "Försök igen",
+  "935e45d3cf19cde4": "No conversations from other agents were found for this project.",
+  "3b876f74b68a8ee2": "No sessions match this filter.",
+  "b96b4264b607f97a": "Already continued",
+  "f597169395a0589b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Already copied",
+        "other": ["Copied ", ["count"], " times"]
+      }
+    ]
+  ],
+  "81656b2875b64367": "Copy only",
+  "8a809fd0a8fd7934": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 message",
+        "other": [["count"], " messages"]
+      }
+    ]
+  ],
+  "55cea8464b1dcf40": ["(", ["count"], " earlier omitted)"],
+  "a2bd34585717fb4a": [
+    "Showing ",
+    ["shown"],
+    " of ",
+    ["total"],
+    ". Older sessions are not listed."
+  ],
+  "435b6f1ea32d46b3": ["Showing ", ["shown"], ". Older sessions are not listed."],
+  "8ca58ea66af2bf44": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Continue original session is disabled because 1 selected session cannot be resumed natively. Use Copy into a new conversation instead.",
+        "other": [
+          "Continue original session is disabled because ",
+          ["count"],
+          " selected sessions cannot be resumed natively. Use Copy into a new conversation instead."
+        ]
+      }
+    ]
+  ],
+  "b47ca00a48eb7cad": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 selected session was already copied into this project.",
+        "other": [["count"], " selected sessions were already copied into this project."]
+      }
+    ]
+  ],
+  "be8b24dc3fab2790": "Create another copy",
+  "1ee39d179629c4ed": "This connection does not have permission to import threads.",
+  "d4f879249a73c917": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 selected",
+        "other": [["count"], " selected"]
+      }
+    ]
+  ],
+  "d8eca5a03471fa48": "Copying…",
+  "d4a6dda40fa4038d": "Fortsätter…",
+  "e6cf79030c3651e1": "T3 Code sessions can only be copied into a new conversation.",
+  "35e8ffec350310fc": "This session ID cannot be resumed natively; copy it into a new conversation instead.",
+  "d175bdcbcb6d047e": "This session cannot be resumed natively.",
   "0e79b7a6508a6286": "Sedan",
   "363b9991fa23d36b": [
     "Hoppa över installationen om du redan har ",
@@ -7640,7 +7723,6 @@
   "870b48c4ace8376f": ["Avbröt kloningen av ", ["name"]],
   "0d56a11efaf66ce6": ["Det gick inte att klona ", ["name"]],
   "84d76d3ec5a94203": "Kloningen misslyckades.",
-  "6958c12e7c5bf16f": "Försök igen",
   "2722434ea4c58f16": "Det gick inte att försöka klona igen",
   "006696ad3b4cd3fd": "Ta bort projekt",
   "f09f5d0ff34c855e": ["Finns även på ", ["labels"]],
@@ -12090,6 +12172,7 @@
   "9a17753b519411c1": "Du bekräftar länken på t3.chat.",
   "1cfb37b6d2f91c9e": "Tar bort länk…",
   "924e0352121dc0b3": "Ta bort länk",
+  "e544353b2d8a5979": "Öppnar…",
   "7a4db055ee56bc24": "Länka T3 Chat",
   "047c980f665d118c": [
     "Premier · upp till ",
@@ -19375,7 +19458,6 @@
   "54a91ff60df73f67": "Körs på",
   "38a217dd7e45602f": "Miljön är inte tillgänglig",
   "7fb7c49543b38696": "t.ex. Leta efter problem i Sentry",
-  "fcc3128b08de70fe": "Välj ett projekt",
   "855b8ea5de8616f2": "Sökväg till utcheckning",
   "86d681e02962bb29": "Prompt",
   "e5e19dc51cb59522": "Vad ska agenten göra varje gång den här körs?",
