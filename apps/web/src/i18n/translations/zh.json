@@ -6135,6 +6135,8 @@
   "abd95723403df0ca": ["在 ", ["project"], " 中新建会话"],
   "7ad1ff3a368cfe88": "在以下位置新建会话…",
   "571ffaa4bc0b1432": "不关联项目新建会话",
+  "f472c6cd157d4d7a": "导入会话",
+  "eb45f57937e9d20b": "Continue or copy conversations from Claude Code, Codex, Pi, or T3 Code",
   "9a9813c9ac981d18": "排查 issue",
   "e11e974339bb75ad": "由智能体排查 T3 Code 的问题并协助提交 issue",
   "cfbdf75fdb0c8102": "自定义前端",
@@ -6389,7 +6391,6 @@
   "9c170b740c6ee6ef": "通用设置",
   "b4030b5e5856e9dd": "配置文件与智能体",
   "ad316fcbc8c3b93e": "自定义与设置",
-  "f472c6cd157d4d7a": "导入会话",
   "957eba58a87e9277": "新建窗口",
   "e1406cb6c1428090": "请选择将来的有效日期和时间。",
   "578d93cf12c118e9": "请输入大于零的时长。",
@@ -6934,36 +6935,119 @@
   "c65de112b48a66ed": "添加配对链接",
   "bc8ab792af1d656f": "在你的电脑上运行：",
   "0ba14e4e920cfa00": "或下载桌面应用",
-  "8381b2efef5332ad": "无法继续所选会话。其原始历史记录未被改动。",
-  "1b0ccb93c68557da": "请先打开一个项目，再将上下文导入新对话。",
-  "2a16d6f5ed013e51": "无法打开新对话。原会话未被改动。",
-  "4d06464be65262c7": "将 Claude Code、Codex、Antigravity 或 T3 Code 中的对话导入 VENATOR。可选择继续原会话，或将其上下文复制到新对话中。",
-  "f90f0350d232b28f": "筛选会话",
-  "7a06c344a44a1337": "取消全选",
-  "9dd213c5175c8eca": "全选",
-  "9cec2fd3183ff871": "正在查找其他智能体的对话…",
-  "fb2a588454b9c131": "未找到其他智能体的对话。",
-  "2548c3e6d3e1982f": "没有符合此筛选条件的会话。",
+  "a5f7a2be213b6c6b": "Bring conversations from Claude Code, Codex, Pi, or T3 Code into VENATOR. Choose whether to continue the original session or copy its full history into a new conversation.",
+  "fcc3128b08de70fe": "选择项目",
+  "e7b0ce2498bfc59a": "VENATOR projects",
+  "4b05e193aa384955": "Other folders with agent sessions",
   "cc81d7aa968a3238": "无 VENATOR 项目",
-  "30bcaabf1f86e672": "1 条消息",
-  "3bb6342e50a484e9": [["_gt_1"], " 条消息"],
-  "7f96f0518e0df029": "继续会话会将其历史记录导入对应的 VENATOR 项目。导入上下文只会创建新的草稿；原对话绝不会被更改、移动或删除。",
-  "554e21b8e7c3695c": "已选 1 项",
-  "e0a9f98e9040737d": ["已选 ", ["_gt_1"], " 项"],
-  "744985ab3a0d1e4e": "取消",
-  "e544353b2d8a5979": "正在打开…",
-  "f906ba3bce82a8b7": "将上下文导入新对话",
-  "d4a6dda40fa4038d": "正在继续…",
-  "3edc1222b4ff5c6a": "继续原会话",
-  "8bb233246bd327a6": [
+  "eeadc1f1dae8b855": [
     [
       "count",
       "plural",
       {
-        "other": ["在 ", ["path"], " 中找到 ", ["count"], " 个对话"]
+        "one": [
+          "Add ",
+          ["path"],
+          " as a VENATOR project before importing its 1 discovered session."
+        ],
+        "other": [
+          "Add ",
+          ["path"],
+          " as a VENATOR project before importing its ",
+          ["count"],
+          " discovered sessions."
+        ]
       }
     ]
   ],
+  "1fe08524581b7411": "Looking for projects and agent sessions…",
+  "1d4ff4374f343b9b": "No VENATOR project is open yet. Add a project folder first to list and import its sessions.",
+  "48f790c472697fee": "Importing reads the source conversation without modifying, moving, or deleting it.",
+  "744985ab3a0d1e4e": "取消",
+  "00b5a800644e1026": "Copy into a new conversation",
+  "8c86aa28b9e4e3b8": "Continue original session",
+  "133c48a3ebc5a98d": "Could not copy the selected sessions. Their original conversations were left untouched.",
+  "2878bf908256470e": "Could not continue the selected sessions. Their original conversations were left untouched.",
+  "e523781c6c5812a5": "Filter sessions",
+  "7a06c344a44a1337": "取消全选",
+  "9dd213c5175c8eca": "全选",
+  "03245276525723fe": "Refresh sessions",
+  "f3df3ef84126e598": "Loading sessions…",
+  "6958c12e7c5bf16f": "重试",
+  "935e45d3cf19cde4": "No conversations from other agents were found for this project.",
+  "3b876f74b68a8ee2": "No sessions match this filter.",
+  "b96b4264b607f97a": "Already continued",
+  "f597169395a0589b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Already copied",
+        "other": ["Copied ", ["count"], " times"]
+      }
+    ]
+  ],
+  "81656b2875b64367": "Copy only",
+  "8a809fd0a8fd7934": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 message",
+        "other": [["count"], " messages"]
+      }
+    ]
+  ],
+  "55cea8464b1dcf40": ["(", ["count"], " earlier omitted)"],
+  "a2bd34585717fb4a": [
+    "Showing ",
+    ["shown"],
+    " of ",
+    ["total"],
+    ". Older sessions are not listed."
+  ],
+  "435b6f1ea32d46b3": ["Showing ", ["shown"], ". Older sessions are not listed."],
+  "8ca58ea66af2bf44": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Continue original session is disabled because 1 selected session cannot be resumed natively. Use Copy into a new conversation instead.",
+        "other": [
+          "Continue original session is disabled because ",
+          ["count"],
+          " selected sessions cannot be resumed natively. Use Copy into a new conversation instead."
+        ]
+      }
+    ]
+  ],
+  "b47ca00a48eb7cad": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 selected session was already copied into this project.",
+        "other": [["count"], " selected sessions were already copied into this project."]
+      }
+    ]
+  ],
+  "be8b24dc3fab2790": "Create another copy",
+  "1ee39d179629c4ed": "This connection does not have permission to import threads.",
+  "d4f879249a73c917": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 selected",
+        "other": [["count"], " selected"]
+      }
+    ]
+  ],
+  "d8eca5a03471fa48": "Copying…",
+  "d4a6dda40fa4038d": "正在继续…",
+  "e6cf79030c3651e1": "T3 Code sessions can only be copied into a new conversation.",
+  "35e8ffec350310fc": "This session ID cannot be resumed natively; copy it into a new conversation instead.",
+  "d175bdcbcb6d047e": "This session cannot be resumed natively.",
   "0e79b7a6508a6286": "然后",
   "363b9991fa23d36b": [
     "如果已安装 ",
@@ -7030,7 +7114,6 @@
   "870b48c4ace8376f": ["已取消克隆 ", ["name"]],
   "0d56a11efaf66ce6": ["克隆 ", ["name"], " 失败"],
   "84d76d3ec5a94203": "克隆失败。",
-  "6958c12e7c5bf16f": "重试",
   "2722434ea4c58f16": "无法重试克隆",
   "006696ad3b4cd3fd": "移除项目",
   "f09f5d0ff34c855e": ["也位于 ", ["labels"]],
@@ -11207,6 +11290,7 @@
   "9a17753b519411c1": "你需要在 t3.chat 上确认关联。",
   "1cfb37b6d2f91c9e": "正在取消关联…",
   "924e0352121dc0b3": "取消关联",
+  "e544353b2d8a5979": "正在打开…",
   "7a4db055ee56bc24": "关联 T3 Chat",
   "047c980f665d118c": [
     "Premier · 最多 ",
@@ -18155,7 +18239,6 @@
   "54a91ff60df73f67": "运行环境",
   "38a217dd7e45602f": "环境不可用",
   "7fb7c49543b38696": "例如：检查 Sentry issue",
-  "fcc3128b08de70fe": "选择项目",
   "855b8ea5de8616f2": "工作副本路径",
   "86d681e02962bb29": "提示词",
   "e5e19dc51cb59522": "每次运行时，智能体应该做什么？",
