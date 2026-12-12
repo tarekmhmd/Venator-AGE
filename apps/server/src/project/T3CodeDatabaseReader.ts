@@ -807,10 +807,11 @@ export const readT3CodeDatabaseThreads = Effect.fn(
         }
       }
 
+      const limitDropped = Math.max(0, totalCount - threadRows.length);
       return {
         threads,
-        totalCount,
-        truncated: totalCount > threads.length,
+        totalCount: threads.length + limitDropped,
+        truncated: limitDropped > 0,
       } satisfies T3CodeDatabaseThreadsResult;
     }),
   ).pipe(
