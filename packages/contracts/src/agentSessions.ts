@@ -1,9 +1,32 @@
 import * as Schema from "effect/Schema";
-import { IsoDateTime, NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  IsoDateTime,
+  NonNegativeInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
-export const AgentSessionSource = Schema.Literals(["claudeAgent", "codex", "pi"]);
+export const AgentSessionSource = Schema.Literals(["claudeAgent", "codex", "pi", "t3code"]);
 export type AgentSessionSource = typeof AgentSessionSource.Type;
+
+export const AgentSessionImportMode = Schema.Literals(["continue", "copy"]);
+export type AgentSessionImportMode = typeof AgentSessionImportMode.Type;
+
+export const AgentSessionContinueUnavailableReason = Schema.Literals([
+  "unsupported_source",
+  "invalid_session_id",
+]);
+export type AgentSessionContinueUnavailableReason =
+  typeof AgentSessionContinueUnavailableReason.Type;
+
+export function agentSessionKey(
+  providerInstanceId: ProviderInstanceId | string,
+  providerSessionId: string,
+): string {
+  return `${providerInstanceId}:${providerSessionId}`;
+}
 
 export const AgentSessionImportSource = Schema.Struct({
   provider: AgentSessionSource,
@@ -20,7 +43,17 @@ export const AgentSessionImportSource = Schema.Struct({
 });
 export type AgentSessionImportSource = typeof AgentSessionImportSource.Type;
 
-export const AgentSessionScanInput = Schema.Struct({});
+export const AgentSessionSourceError = Schema.Struct({
+  source: AgentSessionSource,
+  code: Schema.Literals(["unsupported_schema", "read_failed"]),
+  path: TrimmedNonEmptyString,
+  message: TrimmedNonEmptyString,
+});
+export type AgentSessionSourceError = typeof AgentSessionSourceError.Type;
+
+export const AgentSessionScanInput = Schema.Struct({
+  includeT3Code: Schema.optional(Schema.Boolean),
+});
 export type AgentSessionScanInput = typeof AgentSessionScanInput.Type;
 
 export const AgentSessionProjectGit = Schema.Struct({
@@ -45,12 +78,49 @@ export const AgentSessionScanResult = Schema.Struct({
   candidates: Schema.Array(AgentSessionProjectCandidate),
   scannedAt: IsoDateTime,
   truncated: Schema.optional(Schema.Boolean),
+  sourceErrors: Schema.optional(Schema.Array(AgentSessionSourceError)),
 });
 export type AgentSessionScanResult = typeof AgentSessionScanResult.Type;
+
+export const AgentSessionListInput = Schema.Struct({
+  projectId: ProjectId,
+});
+export type AgentSessionListInput = typeof AgentSessionListInput.Type;
+
+export const AgentSessionSummary = Schema.Struct({
+  sessionKey: TrimmedNonEmptyString,
+  provider: AgentSessionSource,
+  providerInstanceId: ProviderInstanceId,
+  providerSessionId: TrimmedNonEmptyString,
+  title: TrimmedNonEmptyString,
+  model: Schema.NullOr(Schema.String),
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+  messageCount: NonNegativeInt,
+  omittedMessageCount: NonNegativeInt,
+  canContinue: Schema.Boolean,
+  continueUnavailableReason: Schema.NullOr(AgentSessionContinueUnavailableReason),
+  continueThreadId: Schema.NullOr(ThreadId),
+  copyThreadIds: Schema.Array(ThreadId),
+});
+export type AgentSessionSummary = typeof AgentSessionSummary.Type;
+
+export const AgentSessionListResult = Schema.Struct({
+  projectId: ProjectId,
+  sessions: Schema.Array(AgentSessionSummary),
+  sourceErrors: Schema.Array(AgentSessionSourceError),
+  listedAt: IsoDateTime,
+  truncated: Schema.optional(Schema.Boolean),
+  totalCount: Schema.optional(NonNegativeInt),
+});
+export type AgentSessionListResult = typeof AgentSessionListResult.Type;
 
 export const AgentSessionImportInput = Schema.Struct({
   projectId: ProjectId,
   expectedWorkspaceRoot: Schema.optional(TrimmedNonEmptyString),
+  sessionIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+  mode: Schema.optional(AgentSessionImportMode),
+  allowDuplicateCopy: Schema.optional(Schema.Boolean),
 });
 export type AgentSessionImportInput = typeof AgentSessionImportInput.Type;
 
@@ -72,9 +142,22 @@ export class AgentSessionImportProjectChangedError extends Schema.TaggedError<Ag
   }
 }
 
+export class AgentSessionImportSelectionRequiredError extends Schema.TaggedError<AgentSessionImportSelectionRequiredError>()(
+  "AgentSessionImportSelectionRequiredError",
+  { projectId: ProjectId },
+) {
+  override get message(): string {
+    return "Select at least one session when importing in copy mode.";
+  }
+}
+
 export const AgentSessionImportResult = Schema.Struct({
   importedCount: NonNegativeInt,
   skippedCount: NonNegativeInt,
+  alreadyCopiedCount: Schema.optional(NonNegativeInt),
+  importedThreadIds: Schema.optional(Schema.Array(ThreadId)),
+  alreadyCopiedThreadIds: Schema.optional(Schema.Array(ThreadId)),
+  alreadyCopiedSessionKeys: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
 });
 export type AgentSessionImportResult = typeof AgentSessionImportResult.Type;
 

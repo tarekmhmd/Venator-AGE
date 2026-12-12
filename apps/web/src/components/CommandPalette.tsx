@@ -71,6 +71,7 @@ import {
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
+  DownloadIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
@@ -93,6 +94,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import { openImportThreadsDialog } from "./ImportThreadsDialog";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
@@ -1617,6 +1619,22 @@ function OpenCommandPaletteDialog(props: {
       run: () => startScratchThread(scratchTargetEnvironmentId),
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:import-threads",
+    searchTerms: ["import", "threads", "sessions", "claude", "codex", "pi", "t3 code", "history"],
+    title: gt`Import threads`,
+    description: gt`Continue or copy conversations from Claude Code, Codex, Pi, or T3 Code`,
+    icon: <DownloadIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      openImportThreadsDialog(
+        currentProject
+          ? { environmentId: currentProject.environmentId, projectId: currentProject.id }
+          : {},
+      );
+    },
+  });
 
   if (triageEnvironmentId !== null && canTriage) {
     actionItems.push({

@@ -6771,6 +6771,8 @@
   "abd95723403df0ca": ["Nuevo hilo en ", ["project"]],
   "7ad1ff3a368cfe88": "Nuevo hilo en...",
   "571ffaa4bc0b1432": "Nuevo hilo sin proyecto",
+  "f472c6cd157d4d7a": "Importar hilos",
+  "eb45f57937e9d20b": "Continue or copy conversations from Claude Code, Codex, Pi, or T3 Code",
   "9a9813c9ac981d18": "Analizar un problema",
   "e11e974339bb75ad": "Un agente investiga un problema de T3 Code y te ayuda a abrir una issue",
   "cfbdf75fdb0c8102": "Frontend personalizado",
@@ -7038,7 +7040,6 @@
   "9c170b740c6ee6ef": "Ajustes generales",
   "b4030b5e5856e9dd": "Perfiles y agentes",
   "ad316fcbc8c3b93e": "Personalización y ajustes",
-  "f472c6cd157d4d7a": "Importar hilos",
   "957eba58a87e9277": "Nueva ventana",
   "e1406cb6c1428090": "Elige una fecha y hora válidas en el futuro.",
   "578d93cf12c118e9": "Introduce una duración positiva.",
@@ -7595,37 +7596,149 @@
   "c65de112b48a66ed": "Añadir enlace de emparejamiento",
   "bc8ab792af1d656f": "Ejecuta en tu equipo:",
   "0ba14e4e920cfa00": "O descarga la app de escritorio",
-  "8381b2efef5332ad": "No se pudo continuar el hilo seleccionado. Su historial original no se modificó.",
-  "1b0ccb93c68557da": "Abre un proyecto antes de importar contexto a una conversación nueva.",
-  "2a16d6f5ed013e51": "No se pudo abrir una conversación nueva. El hilo original no se modificó.",
-  "4d06464be65262c7": "Trae conversaciones de Claude Code, Codex, Antigravity o T3 Code a VENATOR. Elige si quieres continuar el hilo original o copiar su contexto en una conversación nueva.",
-  "f90f0350d232b28f": "Filtrar hilos",
-  "7a06c344a44a1337": "No seleccionar nada",
-  "9dd213c5175c8eca": "Seleccionar todo",
-  "9cec2fd3183ff871": "Buscando conversaciones de otros agentes…",
-  "fb2a588454b9c131": "No se encontraron conversaciones de otros agentes.",
-  "2548c3e6d3e1982f": "Ningún hilo coincide con este filtro.",
+  "a5f7a2be213b6c6b": "Bring conversations from Claude Code, Codex, Pi, or T3 Code into VENATOR. Choose whether to continue the original session or copy its full history into a new conversation.",
+  "fcc3128b08de70fe": "Selecciona un proyecto",
+  "e7b0ce2498bfc59a": "VENATOR projects",
+  "4b05e193aa384955": "Other folders with agent sessions",
   "cc81d7aa968a3238": "Sin proyecto de VENATOR",
-  "30bcaabf1f86e672": "1 mensaje",
-  "3bb6342e50a484e9": [["_gt_1"], " mensajes"],
-  "7f96f0518e0df029": "Al continuar un hilo, su historial se importa en su proyecto de VENATOR. Importar contexto solo crea un borrador nuevo; la conversación original nunca se modifica, mueve ni elimina.",
-  "554e21b8e7c3695c": "1 seleccionado",
-  "e0a9f98e9040737d": [["_gt_1"], " seleccionados"],
-  "744985ab3a0d1e4e": "Cancelar",
-  "e544353b2d8a5979": "Abriendo…",
-  "f906ba3bce82a8b7": "Importar contexto a una conversación nueva",
-  "d4a6dda40fa4038d": "Continuando…",
-  "3edc1222b4ff5c6a": "Continuar el hilo original",
-  "8bb233246bd327a6": [
+  "eeadc1f1dae8b855": [
     [
       "count",
       "plural",
       {
-        "one": ["1 conversación encontrada en ", ["path"]],
-        "other": [["count"], " conversaciones encontradas en ", ["path"]]
+        "one": [
+          "Add ",
+          ["path"],
+          " as a VENATOR project before importing its 1 discovered session."
+        ],
+        "other": [
+          "Add ",
+          ["path"],
+          " as a VENATOR project before importing its ",
+          ["count"],
+          " discovered sessions."
+        ]
       }
     ]
   ],
+  "1fe08524581b7411": "Looking for projects and agent sessions…",
+  "1d4ff4374f343b9b": "No VENATOR project is open yet. Add a project folder first to list and import its sessions.",
+  "48f790c472697fee": "Importing reads the source conversation without modifying, moving, or deleting it.",
+  "744985ab3a0d1e4e": "Cancelar",
+  "00b5a800644e1026": "Copy into a new conversation",
+  "8c86aa28b9e4e3b8": "Continue original session",
+  "133c48a3ebc5a98d": "Could not copy the selected sessions. Their original conversations were left untouched.",
+  "2878bf908256470e": "Could not continue the selected sessions. Their original conversations were left untouched.",
+  "e11f1de0780ec65b": [
+    [
+      "imported",
+      "plural",
+      {
+        "one": [["imported"], " session imported"],
+        "other": [["imported"], " sessions imported"]
+      }
+    ],
+    ", ",
+    [
+      "skipped",
+      "plural",
+      {
+        "one": [["skipped"], " could not be imported. See the server log."],
+        "other": [["skipped"], " could not be imported. See the server log."]
+      }
+    ]
+  ],
+  "1bf4cb07b12e8bfc": [
+    [
+      "skipped",
+      "plural",
+      {
+        "one": "1 selected session could not be imported. See the server log.",
+        "other": [["skipped"], " selected sessions could not be imported. See the server log."]
+      }
+    ]
+  ],
+  "b47ca00a48eb7cad": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 selected session was already copied into this project.",
+        "other": [["count"], " selected sessions were already copied into this project."]
+      }
+    ]
+  ],
+  "9766336d65ea261d": "No selected sessions were imported.",
+  "e523781c6c5812a5": "Filter sessions",
+  "7a06c344a44a1337": "No seleccionar nada",
+  "9dd213c5175c8eca": "Seleccionar todo",
+  "03245276525723fe": "Refresh sessions",
+  "f3df3ef84126e598": "Loading sessions…",
+  "6958c12e7c5bf16f": "Reintentar",
+  "935e45d3cf19cde4": "No conversations from other agents were found for this project.",
+  "3b876f74b68a8ee2": "No sessions match this filter.",
+  "b96b4264b607f97a": "Already continued",
+  "f597169395a0589b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Already copied",
+        "other": ["Copied ", ["count"], " times"]
+      }
+    ]
+  ],
+  "81656b2875b64367": "Copy only",
+  "8a809fd0a8fd7934": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 message",
+        "other": [["count"], " messages"]
+      }
+    ]
+  ],
+  "55cea8464b1dcf40": ["(", ["count"], " earlier omitted)"],
+  "a2bd34585717fb4a": [
+    "Showing ",
+    ["shown"],
+    " of ",
+    ["total"],
+    ". Older sessions are not listed."
+  ],
+  "435b6f1ea32d46b3": ["Showing ", ["shown"], ". Older sessions are not listed."],
+  "8ca58ea66af2bf44": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Continue original session is disabled because 1 selected session cannot be resumed natively. Use Copy into a new conversation instead.",
+        "other": [
+          "Continue original session is disabled because ",
+          ["count"],
+          " selected sessions cannot be resumed natively. Use Copy into a new conversation instead."
+        ]
+      }
+    ]
+  ],
+  "be8b24dc3fab2790": "Create another copy",
+  "1ee39d179629c4ed": "This connection does not have permission to import threads.",
+  "d4f879249a73c917": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 selected",
+        "other": [["count"], " selected"]
+      }
+    ]
+  ],
+  "d8eca5a03471fa48": "Copying…",
+  "d4a6dda40fa4038d": "Continuando…",
+  "e6cf79030c3651e1": "T3 Code sessions can only be copied into a new conversation.",
+  "35e8ffec350310fc": "This session ID cannot be resumed natively; copy it into a new conversation instead.",
+  "d175bdcbcb6d047e": "This session cannot be resumed natively.",
   "0e79b7a6508a6286": "Después",
   "363b9991fa23d36b": [
     "Omite la instalación si ya tienes ",
@@ -7701,7 +7814,6 @@
   "870b48c4ace8376f": ["Se canceló la clonación de ", ["name"]],
   "0d56a11efaf66ce6": ["No se pudo clonar ", ["name"]],
   "84d76d3ec5a94203": "Falló la clonación.",
-  "6958c12e7c5bf16f": "Reintentar",
   "2722434ea4c58f16": "No se pudo reintentar la clonación",
   "006696ad3b4cd3fd": "Quitar proyecto",
   "f09f5d0ff34c855e": ["También en ", ["labels"]],
@@ -12142,6 +12254,7 @@
   "9a17753b519411c1": "Confirmas el vínculo en t3.chat.",
   "1cfb37b6d2f91c9e": "Desvinculando…",
   "924e0352121dc0b3": "Desvincular",
+  "e544353b2d8a5979": "Abriendo…",
   "7a4db055ee56bc24": "Vincular T3 Chat",
   "047c980f665d118c": [
     "Premier · hasta ",
@@ -19492,7 +19605,6 @@
   "54a91ff60df73f67": "Se ejecuta en",
   "38a217dd7e45602f": "Entorno no disponible",
   "7fb7c49543b38696": "p. ej., Revisar incidencias de Sentry",
-  "fcc3128b08de70fe": "Selecciona un proyecto",
   "855b8ea5de8616f2": "Ruta del checkout",
   "86d681e02962bb29": "Prompt",
   "e5e19dc51cb59522": "¿Qué debe hacer el agente cada vez que se ejecute?",

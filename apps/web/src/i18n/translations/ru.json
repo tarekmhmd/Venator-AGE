@@ -7432,6 +7432,8 @@
   "abd95723403df0ca": ["Новый тред в ", ["project"]],
   "7ad1ff3a368cfe88": "Новый тред в...",
   "571ffaa4bc0b1432": "Новый тред без проекта",
+  "f472c6cd157d4d7a": "Импортировать треды",
+  "eb45f57937e9d20b": "Continue or copy conversations from Claude Code, Codex, Pi, or T3 Code",
   "9a9813c9ac981d18": "Разобрать проблему",
   "e11e974339bb75ad": "Агент изучит проблему с T3 Code и поможет создать issue",
   "cfbdf75fdb0c8102": "Свой фронтенд",
@@ -7717,7 +7719,6 @@
   "9c170b740c6ee6ef": "Общие настройки",
   "b4030b5e5856e9dd": "Профили и агенты",
   "ad316fcbc8c3b93e": "Персонализация и настройки",
-  "f472c6cd157d4d7a": "Импортировать треды",
   "957eba58a87e9277": "Новое окно",
   "e1406cb6c1428090": "Выберите корректные дату и время в будущем.",
   "578d93cf12c118e9": "Введите положительную длительность.",
@@ -8269,28 +8270,149 @@
   "c65de112b48a66ed": "Добавить ссылку для сопряжения",
   "bc8ab792af1d656f": "Выполните на компьютере:",
   "0ba14e4e920cfa00": "Или скачайте десктопное приложение",
-  "8381b2efef5332ad": "Не удалось продолжить выбранный тред. Его исходная история не изменена.",
-  "1b0ccb93c68557da": "Откройте проект, прежде чем импортировать контекст в новый разговор.",
-  "2a16d6f5ed013e51": "Не удалось открыть новый разговор. Исходный тред не изменён.",
-  "4d06464be65262c7": "Переносите разговоры из Claude Code, Codex, Antigravity или T3 Code в VENATOR. Выберите: продолжить исходный тред или скопировать его контекст в новый разговор.",
-  "f90f0350d232b28f": "Фильтр тредов",
+  "a5f7a2be213b6c6b": "Bring conversations from Claude Code, Codex, Pi, or T3 Code into VENATOR. Choose whether to continue the original session or copy its full history into a new conversation.",
+  "fcc3128b08de70fe": "Выберите проект",
+  "e7b0ce2498bfc59a": "VENATOR projects",
+  "4b05e193aa384955": "Other folders with agent sessions",
+  "cc81d7aa968a3238": "Нет проекта VENATOR",
+  "eeadc1f1dae8b855": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Add ",
+          ["path"],
+          " as a VENATOR project before importing its 1 discovered session."
+        ],
+        "other": [
+          "Add ",
+          ["path"],
+          " as a VENATOR project before importing its ",
+          ["count"],
+          " discovered sessions."
+        ]
+      }
+    ]
+  ],
+  "1fe08524581b7411": "Looking for projects and agent sessions…",
+  "1d4ff4374f343b9b": "No VENATOR project is open yet. Add a project folder first to list and import its sessions.",
+  "48f790c472697fee": "Importing reads the source conversation without modifying, moving, or deleting it.",
+  "744985ab3a0d1e4e": "Отмена",
+  "00b5a800644e1026": "Copy into a new conversation",
+  "8c86aa28b9e4e3b8": "Continue original session",
+  "133c48a3ebc5a98d": "Could not copy the selected sessions. Their original conversations were left untouched.",
+  "2878bf908256470e": "Could not continue the selected sessions. Their original conversations were left untouched.",
+  "e11f1de0780ec65b": [
+    [
+      "imported",
+      "plural",
+      {
+        "one": [["imported"], " session imported"],
+        "other": [["imported"], " sessions imported"]
+      }
+    ],
+    ", ",
+    [
+      "skipped",
+      "plural",
+      {
+        "one": [["skipped"], " could not be imported. See the server log."],
+        "other": [["skipped"], " could not be imported. See the server log."]
+      }
+    ]
+  ],
+  "1bf4cb07b12e8bfc": [
+    [
+      "skipped",
+      "plural",
+      {
+        "one": "1 selected session could not be imported. See the server log.",
+        "other": [["skipped"], " selected sessions could not be imported. See the server log."]
+      }
+    ]
+  ],
+  "b47ca00a48eb7cad": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 selected session was already copied into this project.",
+        "other": [["count"], " selected sessions were already copied into this project."]
+      }
+    ]
+  ],
+  "9766336d65ea261d": "No selected sessions were imported.",
+  "e523781c6c5812a5": "Filter sessions",
   "7a06c344a44a1337": "Снять выделение",
   "9dd213c5175c8eca": "Выбрать все",
-  "9cec2fd3183ff871": "Ищем разговоры других агентов…",
-  "fb2a588454b9c131": "Разговоры других агентов не найдены.",
-  "2548c3e6d3e1982f": "Нет тредов, подходящих под этот фильтр.",
-  "cc81d7aa968a3238": "Нет проекта VENATOR",
-  "30bcaabf1f86e672": "1 сообщение",
-  "3bb6342e50a484e9": ["Сообщений: ", ["_gt_1"]],
-  "7f96f0518e0df029": "При продолжении треда его история импортируется в его проект VENATOR. Импорт контекста лишь создаёт новый черновик; исходный разговор никогда не изменяется, не перемещается и не удаляется.",
-  "554e21b8e7c3695c": "Выбрано: 1",
-  "e0a9f98e9040737d": ["Выбрано: ", ["_gt_1"]],
-  "744985ab3a0d1e4e": "Отмена",
-  "e544353b2d8a5979": "Открытие…",
-  "f906ba3bce82a8b7": "Импортировать контекст в новый разговор",
+  "03245276525723fe": "Refresh sessions",
+  "f3df3ef84126e598": "Loading sessions…",
+  "6958c12e7c5bf16f": "Повторить",
+  "935e45d3cf19cde4": "No conversations from other agents were found for this project.",
+  "3b876f74b68a8ee2": "No sessions match this filter.",
+  "b96b4264b607f97a": "Already continued",
+  "f597169395a0589b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Already copied",
+        "other": ["Copied ", ["count"], " times"]
+      }
+    ]
+  ],
+  "81656b2875b64367": "Copy only",
+  "8a809fd0a8fd7934": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 message",
+        "other": [["count"], " messages"]
+      }
+    ]
+  ],
+  "55cea8464b1dcf40": ["(", ["count"], " earlier omitted)"],
+  "a2bd34585717fb4a": [
+    "Showing ",
+    ["shown"],
+    " of ",
+    ["total"],
+    ". Older sessions are not listed."
+  ],
+  "435b6f1ea32d46b3": ["Showing ", ["shown"], ". Older sessions are not listed."],
+  "8ca58ea66af2bf44": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Continue original session is disabled because 1 selected session cannot be resumed natively. Use Copy into a new conversation instead.",
+        "other": [
+          "Continue original session is disabled because ",
+          ["count"],
+          " selected sessions cannot be resumed natively. Use Copy into a new conversation instead."
+        ]
+      }
+    ]
+  ],
+  "be8b24dc3fab2790": "Create another copy",
+  "1ee39d179629c4ed": "This connection does not have permission to import threads.",
+  "d4f879249a73c917": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 selected",
+        "other": [["count"], " selected"]
+      }
+    ]
+  ],
+  "d8eca5a03471fa48": "Copying…",
   "d4a6dda40fa4038d": "Продолжаем…",
-  "3edc1222b4ff5c6a": "Продолжить исходный тред",
-  "8bb233246bd327a6": ["Разговоры в ", ["path"], ": ", ["count"]],
+  "e6cf79030c3651e1": "T3 Code sessions can only be copied into a new conversation.",
+  "35e8ffec350310fc": "This session ID cannot be resumed natively; copy it into a new conversation instead.",
+  "d175bdcbcb6d047e": "This session cannot be resumed natively.",
   "0e79b7a6508a6286": "Затем",
   "363b9991fa23d36b": [
     "Пропустите установку, если у вас уже есть ",
@@ -8376,7 +8498,6 @@
   "870b48c4ace8376f": ["Клонирование ", ["name"], " отменено"],
   "0d56a11efaf66ce6": ["Не удалось клонировать ", ["name"]],
   "84d76d3ec5a94203": "Ошибка клонирования.",
-  "6958c12e7c5bf16f": "Повторить",
   "2722434ea4c58f16": "Не удалось повторить клонирование",
   "006696ad3b4cd3fd": "Удалить проект",
   "f09f5d0ff34c855e": ["Также на ", ["labels"]],
@@ -13118,6 +13239,7 @@
   "9a17753b519411c1": "Привязку нужно подтвердить на t3.chat.",
   "1cfb37b6d2f91c9e": "Отвязка…",
   "924e0352121dc0b3": "Отвязать",
+  "e544353b2d8a5979": "Открытие…",
   "7a4db055ee56bc24": "Привязать T3 Chat",
   "047c980f665d118c": [
     "Premier · до ",
@@ -20754,7 +20876,6 @@
   "54a91ff60df73f67": "Выполняется в",
   "38a217dd7e45602f": "Недоступное окружение",
   "7fb7c49543b38696": "например, Проверить ошибки в Sentry",
-  "fcc3128b08de70fe": "Выберите проект",
   "855b8ea5de8616f2": "Путь к копии",
   "86d681e02962bb29": "Промпт",
   "e5e19dc51cb59522": "Что агент должен делать при каждом запуске?",

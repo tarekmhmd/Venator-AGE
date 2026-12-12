@@ -1,7 +1,11 @@
 import { expect, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   type AgentSessionSource,
+  type ModelSelection,
   type ServerSettingsError,
+  DEFAULT_MODEL,
+  agentSessionKey,
   EventId,
   ProjectId,
   ProviderDriverKind,
@@ -22,15 +26,19 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -46,6 +54,7 @@ import * as ImportedHistory from "../orchestration-v2/importedHistory.ts";
 import * as AgentSessionImporter from "./AgentSessionImporter.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
 import * as ProjectService from "./ProjectService.ts";
+import * as T3CodeDatabaseReader from "./T3CodeDatabaseReader.ts";
 
 const projectId = ProjectId.make("agent-session-import-project");
 const timestamp = "2026-09-01T10:00:00.000Z";
@@ -195,6 +204,7 @@ const makeImporter = Effect.fn(function* (
     readonly workspaceRoot: string;
     readonly scanner: AgentSessionScanner.AgentSessionScanner["Service"];
   },
+  defaultModelSelection: ModelSelection | null = null,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const events = yield* EventStore.EventStoreV2;
@@ -243,6 +253,15 @@ const makeImporter = Effect.fn(function* (
           realScan === undefined
             ? Layer.mock(AgentSessionScanner.AgentSessionScanner)({
                 recentThreads: () => Stream.fromIterable(candidates),
+                projectSessions: () =>
+                  Effect.succeed({
+                    sessions: candidates.flatMap((entry) =>
+                      entry._tag === "Importable"
+                        ? [{ thread: entry.thread, source: entry.source, worktree: entry.worktree }]
+                        : [],
+                    ),
+                    sourceErrors: [],
+                  }),
               })
             : Layer.succeed(AgentSessionScanner.AgentSessionScanner, realScan.scanner),
           Layer.mock(ProjectService.ProjectService)({
@@ -251,7 +270,7 @@ const makeImporter = Effect.fn(function* (
                 id: projectId,
                 title: "Project",
                 workspaceRoot: realScan?.workspaceRoot ?? "/workspace/project",
-                defaultModelSelection: null,
+                defaultModelSelection,
                 scripts: [],
                 createdAt: timestamp,
                 updatedAt: timestamp,
@@ -282,6 +301,8 @@ const makeImporter = Effect.fn(function* (
   const importer = Context.get(context, AgentSessionImporter.AgentSessionImporter);
   return {
     run: importer.importRecentAgentThreads({ projectId }),
+    importSessions: importer.importRecentAgentThreads,
+    listSessions: () => importer.listAgentSessions({ projectId }),
     importNativeHistory: importer.importNativeHistory,
     published,
   };
@@ -963,4 +984,478 @@ it.effect("imports under a policy ceiling in the project's default, kept under t
       "auto-accept-edits",
     );
   }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect(
+  "lists per-session summaries with continue availability, omitted counts, and import status",
+  () =>
+    Effect.gen(function* () {
+      const validClaude = candidate(
+        CLAUDE_MODEL_SELECTION,
+        "11111111-1111-4111-8111-111111111111",
+        "claudeAgent",
+      );
+      const invalidClaude = candidate(CLAUDE_MODEL_SELECTION, "not-a-uuid", "claudeAgent");
+      const codex = {
+        ...candidate(CODEX_MODEL_SELECTION, "codex-1", "codex"),
+        thread: {
+          ...candidate(CODEX_MODEL_SELECTION, "codex-1", "codex").thread,
+          omittedMessageCount: 5,
+        },
+      };
+      const t3code = candidate(
+        { instanceId: ProviderInstanceId.make("t3code_t3"), model: "gpt-5.4" },
+        "t3-thread-9",
+        "t3code",
+      );
+      const importer = yield* makeImporter([validClaude, invalidClaude, codex, t3code]);
+
+      const listed = yield* importer.listSessions();
+      expect(listed.projectId).toBe(projectId);
+      expect(listed.sourceErrors).toEqual([]);
+      expect(listed.sessions).toHaveLength(4);
+
+      const byId = new Map(listed.sessions.map((s) => [s.providerSessionId, s]));
+      expect(byId.get("11111111-1111-4111-8111-111111111111")).toMatchObject({
+        canContinue: true,
+        continueUnavailableReason: null,
+        continueThreadId: null,
+        copyThreadIds: [],
+        messageCount: 2,
+      });
+      expect(byId.get("not-a-uuid")).toMatchObject({
+        canContinue: false,
+        continueUnavailableReason: "invalid_session_id",
+      });
+      expect(byId.get("codex-1")).toMatchObject({
+        canContinue: true,
+        messageCount: 7,
+        omittedMessageCount: 5,
+      });
+      expect(byId.get("t3-thread-9")).toMatchObject({
+        provider: "t3code",
+        canContinue: false,
+        continueUnavailableReason: "unsupported_source",
+      });
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect(
+  "imports selected sessions only in continue and copy modes, with unique copy IDs, no resume cursor, and duplicate-copy confirmation",
+  () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+      const codex = {
+        ...candidate(CODEX_MODEL_SELECTION, "codex-selected", "codex"),
+        thread: {
+          ...candidate(CODEX_MODEL_SELECTION, "codex-selected", "codex").thread,
+          omittedMessageCount: 3,
+        },
+      };
+      const unselected = candidate(CODEX_MODEL_SELECTION, "codex-unselected", "codex");
+      const t3code = candidate(
+        { instanceId: ProviderInstanceId.make("t3code_t3"), model: "gpt-5.4" },
+        "t3-copy-only",
+        "t3code",
+      );
+      const importer = yield* makeImporter([codex, unselected, t3code]);
+
+      // Selected continue mode imports only codex-selected and skips copy-only t3code.
+      const continueResult = yield* importer.importSessions({
+        projectId,
+        mode: "continue",
+        sessionIds: [
+          agentSessionKey(codex.source.providerInstanceId, codex.source.providerSessionId),
+          agentSessionKey(t3code.source.providerInstanceId, t3code.source.providerSessionId),
+        ],
+      });
+      expect(continueResult.importedCount).toBe(1);
+      expect(continueResult.skippedCount).toBe(1);
+      const continueThreadId = importId(codex);
+      expect(continueResult.importedThreadIds).toEqual([continueThreadId]);
+      expect(Option.isNone(yield* Effect.option(projections.getThread(importId(unselected))))).toBe(
+        true,
+      );
+
+      // Copy mode creates brand-new unique thread IDs with no native resume binding.
+      const copyResult = yield* importer.importSessions({
+        projectId,
+        mode: "copy",
+        sessionIds: [
+          agentSessionKey(codex.source.providerInstanceId, codex.source.providerSessionId),
+          agentSessionKey(t3code.source.providerInstanceId, t3code.source.providerSessionId),
+        ],
+      });
+      expect(copyResult.importedCount).toBe(2);
+      expect(copyResult.alreadyCopiedCount).toBe(0);
+      expect(copyResult.importedThreadIds).toHaveLength(2);
+      const [codexCopyId, t3CopyId] = copyResult.importedThreadIds!;
+      expect(codexCopyId).not.toBe(continueThreadId);
+      expect(t3CopyId).not.toBe(codexCopyId);
+
+      // Verify full imported history, truncation notice, v1_import origin, and zero native binding.
+      const copyRecords = yield* projections.getThreadRecords(codexCopyId!, [
+        "messages",
+        "turnItems",
+        "providerThreads",
+      ]);
+      expect(copyRecords.thread.historyOrigin).toBe("v1_import");
+      expect(copyRecords.thread.activeProviderThreadId).toBeNull();
+      expect(copyRecords.providerThreads).toEqual([]);
+      expect(copyRecords.messages.map((message) => message.text)).toEqual(["Fix it", "Fixed"]);
+      expect(copyRecords.turnItems.some((item) => item.type === "system_notice")).toBe(true);
+      const copyRuntime = Option.getOrThrow(
+        yield* runtimes.getByThreadId({ threadId: codexCopyId! }),
+      );
+      expect(copyRuntime.resumeCursor).toBeNull();
+
+      // Re-importing the same session in copy mode without allowDuplicateCopy reports already copied.
+      const duplicateAttempt = yield* importer.importSessions({
+        projectId,
+        mode: "copy",
+        sessionIds: [codex.source.providerSessionId],
+      });
+      expect(duplicateAttempt.importedCount).toBe(0);
+      expect(duplicateAttempt.alreadyCopiedCount).toBe(1);
+      expect(duplicateAttempt.alreadyCopiedThreadIds).toEqual([codexCopyId]);
+      expect(duplicateAttempt.alreadyCopiedSessionKeys).toEqual([
+        agentSessionKey(codex.source.providerInstanceId, codex.source.providerSessionId),
+      ]);
+
+      // Explicit allowDuplicateCopy creates a second distinct copy.
+      const explicitSecondCopy = yield* importer.importSessions({
+        projectId,
+        mode: "copy",
+        sessionIds: [codex.source.providerSessionId],
+        allowDuplicateCopy: true,
+      });
+      expect(explicitSecondCopy.importedCount).toBe(1);
+      const secondCopyId = explicitSecondCopy.importedThreadIds?.[0];
+      expect(secondCopyId).toBeDefined();
+      expect(secondCopyId).not.toBe(codexCopyId);
+      expect(secondCopyId).not.toBe(continueThreadId);
+
+      // listSessions reports continueThreadId and both copyThreadIds.
+      const afterList = yield* importer.listSessions();
+      const codexSummary = afterList.sessions.find(
+        (s) => s.providerSessionId === codex.source.providerSessionId,
+      );
+      expect(codexSummary?.continueThreadId).toBe(continueThreadId);
+      expect(new Set(codexSummary?.copyThreadIds)).toEqual(new Set([codexCopyId, secondCopyId]));
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect(
+  "preserves source transcript file bytes and mtime identically across listing and copy-mode import",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "importer-readonly-proof-" });
+      const projectDir = path.join(tempDir, "repo");
+      const claudeHome = path.join(tempDir, "claude");
+      const codexHome = path.join(tempDir, "codex");
+      const piDir = path.join(tempDir, "pi");
+      yield* fs.makeDirectory(projectDir, { recursive: true });
+
+      const sessionId = "22222222-2222-4222-8222-222222222222";
+      const transcriptPath = path.join(claudeHome, "projects", "repo", `${sessionId}.jsonl`);
+      yield* fs.makeDirectory(path.dirname(transcriptPath), { recursive: true });
+      yield* fs.writeFileString(
+        transcriptPath,
+        [
+          JSON.stringify({
+            type: "user",
+            cwd: projectDir,
+            sessionId,
+            timestamp: "2026-08-25T10:00:00.000Z",
+            message: { role: "user", content: "Summarize architecture" },
+          }),
+          JSON.stringify({
+            type: "assistant",
+            cwd: projectDir,
+            sessionId,
+            timestamp: "2026-08-25T10:01:00.000Z",
+            message: {
+              role: "assistant",
+              model: "claude-sonnet-4-5",
+              content: [{ type: "text", text: "Here is the summary." }],
+            },
+          }),
+        ].join("\n"),
+      );
+      const fixedTime = DateTime.toDateUtc(DateTime.makeUnsafe("2026-08-25T10:01:00.000Z"));
+      yield* fs.utimes(transcriptPath, fixedTime, fixedTime);
+
+      const beforeBytes = yield* fs.readFile(transcriptPath);
+      const beforeMtime = Option.getOrUndefined((yield* fs.stat(transcriptPath)).mtime)?.getTime();
+
+      const settingsLayer = ServerSettings.layerTest({
+        providerInstances: {
+          [ProviderInstanceId.make("claudeAgent")]: {
+            driver: ProviderDriverKind.make("claudeAgent"),
+            config: { homePath: claudeHome },
+          },
+          [ProviderInstanceId.make("codex")]: {
+            driver: ProviderDriverKind.make("codex"),
+            config: { homePath: codexHome },
+          },
+          [ProviderInstanceId.make("pi")]: {
+            driver: ProviderDriverKind.make("pi"),
+            enabled: true,
+            environment: [
+              { name: "PI_CODING_AGENT_DIR", value: piDir, sensitive: false },
+              { name: "PI_CODING_AGENT_SESSION_DIR", value: "", sensitive: false },
+            ],
+            config: {},
+          },
+        },
+      });
+
+      const scannerContext = yield* Layer.build(
+        AgentSessionScanner.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              settingsLayer,
+              ServerConfig.layerTest(claudeHome, { prefix: "importer-readonly-config-" }),
+              Layer.mock(ProjectStore.ProjectStoreV2)({ listShells: () => Effect.succeed([]) }),
+              Layer.succeed(
+                ProviderSessionRuntime.ProviderSessionRuntimeRepository,
+                yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository,
+              ),
+              Layer.succeed(T3CodeDatabaseReader.T3CodeCandidateDirs, []),
+            ),
+          ),
+        ),
+      );
+      const realScanner = Context.get(scannerContext, AgentSessionScanner.AgentSessionScanner);
+      const importer = yield* makeImporter([], Effect.void, undefined, undefined, settingsLayer, {
+        workspaceRoot: projectDir,
+        scanner: realScanner,
+      });
+
+      // 1. Listing must leave source bytes and mtime untouched.
+      const listed = yield* importer.listSessions();
+      expect(listed.sessions).toHaveLength(1);
+      expect(listed.sessions[0]?.providerSessionId).toBe(sessionId);
+
+      const afterListBytes = yield* fs.readFile(transcriptPath);
+      const afterListMtime = Option.getOrUndefined(
+        (yield* fs.stat(transcriptPath)).mtime,
+      )?.getTime();
+      expect(Buffer.compare(Buffer.from(afterListBytes), Buffer.from(beforeBytes))).toBe(0);
+      expect(afterListMtime).toBe(beforeMtime);
+
+      // 2. Copy-mode import must also leave source bytes and mtime untouched.
+      const copied = yield* importer.importSessions({
+        projectId,
+        mode: "copy",
+        sessionIds: [sessionId],
+      });
+      expect(copied.importedCount).toBe(1);
+
+      const afterCopyBytes = yield* fs.readFile(transcriptPath);
+      const afterCopyMtime = Option.getOrUndefined(
+        (yield* fs.stat(transcriptPath)).mtime,
+      )?.getTime();
+      expect(Buffer.compare(Buffer.from(afterCopyBytes), Buffer.from(beforeBytes))).toBe(0);
+      expect(afterCopyMtime).toBe(beforeMtime);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(persistence, NodeServices.layer))),
+);
+
+it.effect("rejects copy mode when sessionIds is missing or empty", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const codex = candidate(CODEX_MODEL_SELECTION, "copy-requires-selection", "codex");
+    const importer = yield* makeImporter([codex]);
+
+    const missingError = yield* Effect.flip(
+      importer.importSessions({
+        projectId,
+        mode: "copy",
+      }),
+    );
+    expect(missingError._tag).toBe("AgentSessionImportSelectionRequiredError");
+
+    const emptyError = yield* Effect.flip(
+      importer.importSessions({
+        projectId,
+        mode: "copy",
+        sessionIds: [],
+      }),
+    );
+    expect(emptyError._tag).toBe("AgentSessionImportSelectionRequiredError");
+
+    expect(yield* Effect.option(projections.getThread(importId(codex)))).toEqual(Option.none());
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect(
+  "resolves T3 Code copy model selection for implicit default instances, inferred model prefixes, and fallbacks",
+  () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+
+      const makeT3Candidate = (
+        id: string,
+        model: string | null,
+        originalProviderInstanceId?: string,
+      ) => {
+        const base = candidate(
+          { instanceId: ProviderInstanceId.make("t3code_t3"), model: model ?? "gpt-5.4" },
+          id,
+          "t3code",
+        );
+        return {
+          ...base,
+          thread: {
+            ...base.thread,
+            model,
+            ...(originalProviderInstanceId === undefined ? {} : { originalProviderInstanceId }),
+          },
+        };
+      };
+
+      // 1. Fresh install (empty providerInstances): implicit built-in "claudeAgent" is kept.
+      const implicitClaude = makeT3Candidate(
+        "t3-implicit-claude",
+        "claude-sonnet-5-5",
+        "claudeAgent",
+      );
+      // 2. Unresolved original instance id with claude-* model infers enabled default claudeAgent.
+      const inferredClaude = makeT3Candidate(
+        "t3-inferred-claude",
+        "claude-sonnet-5-5",
+        "claude-old-machine",
+      );
+      const freshImporter = yield* makeImporter([implicitClaude, inferredClaude]);
+
+      const implicitResult = yield* freshImporter.importSessions({
+        projectId,
+        mode: "copy",
+        sessionIds: [implicitClaude.source.providerSessionId],
+      });
+      const implicitCopyId = implicitResult.importedThreadIds![0]!;
+      expect((yield* projections.getThread(implicitCopyId)).modelSelection).toEqual({
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-sonnet-5-5",
+      });
+      expect(
+        Option.getOrThrow(yield* runtimes.getByThreadId({ threadId: implicitCopyId })),
+      ).toMatchObject({
+        providerName: "claudeAgent",
+        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+      });
+
+      const inferredResult = yield* freshImporter.importSessions({
+        projectId,
+        mode: "copy",
+        sessionIds: [inferredClaude.source.providerSessionId],
+      });
+      const inferredCopyId = inferredResult.importedThreadIds![0]!;
+      expect((yield* projections.getThread(inferredCopyId)).modelSelection).toEqual({
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-sonnet-5-5",
+      });
+
+      // 3a. Project default fallback when original & model cannot resolve to an enabled instance.
+      const unmapped = makeT3Candidate("t3-unmapped", "custom-unknown-model", "gone-instance");
+      const projectDefaultSelection: ModelSelection = {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-opus-5-5",
+      };
+      const projectDefaultImporter = yield* makeImporter(
+        [unmapped],
+        Effect.void,
+        undefined,
+        undefined,
+        ServerSettings.layerTest(),
+        undefined,
+        projectDefaultSelection,
+      );
+      const projectDefaultResult = yield* projectDefaultImporter.importSessions({
+        projectId,
+        mode: "copy",
+        sessionIds: [unmapped.source.providerSessionId],
+      });
+      const projectDefaultCopyId = projectDefaultResult.importedThreadIds![0]!;
+      expect((yield* projections.getThread(projectDefaultCopyId)).modelSelection).toEqual(
+        projectDefaultSelection,
+      );
+      expect(
+        Option.getOrThrow(yield* runtimes.getByThreadId({ threadId: projectDefaultCopyId }))
+          .providerName,
+      ).toBe("claudeAgent");
+
+      // 3b. First enabled configured instance fallback when claudeAgent is disabled and no project default.
+      const disabledClaude = makeT3Candidate(
+        "t3-disabled-claude",
+        "claude-sonnet-5-5",
+        "claudeAgent",
+      );
+      const firstEnabledImporter = yield* makeImporter(
+        [disabledClaude],
+        Effect.void,
+        undefined,
+        undefined,
+        ServerSettings.layerTest({
+          providerInstances: {
+            [ProviderInstanceId.make("claudeAgent")]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              enabled: false,
+              config: {},
+            },
+            [ProviderInstanceId.make("pi")]: {
+              driver: ProviderDriverKind.make("pi"),
+              enabled: true,
+              config: {},
+            },
+          },
+        }),
+      );
+      const firstEnabledResult = yield* firstEnabledImporter.importSessions({
+        projectId,
+        mode: "copy",
+        sessionIds: [disabledClaude.source.providerSessionId],
+      });
+      const firstEnabledCopyId = firstEnabledResult.importedThreadIds![0]!;
+      expect((yield* projections.getThread(firstEnabledCopyId)).modelSelection).toEqual({
+        instanceId: ProviderInstanceId.make("pi"),
+        model: "default",
+      });
+
+      // 3c. Codex fallback when nothing else matches or is enabled.
+      const codexFallbackCandidate = makeT3Candidate(
+        "t3-codex-fallback",
+        "claude-sonnet-5-5",
+        "claudeAgent",
+      );
+      const codexFallbackImporter = yield* makeImporter(
+        [codexFallbackCandidate],
+        Effect.void,
+        undefined,
+        undefined,
+        ServerSettings.layerTest({
+          providerInstances: {
+            [ProviderInstanceId.make("claudeAgent")]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              enabled: false,
+              config: {},
+            },
+          },
+        }),
+      );
+      const codexFallbackResult = yield* codexFallbackImporter.importSessions({
+        projectId,
+        mode: "copy",
+        sessionIds: [codexFallbackCandidate.source.providerSessionId],
+      });
+      const codexFallbackCopyId = codexFallbackResult.importedThreadIds![0]!;
+      expect((yield* projections.getThread(codexFallbackCopyId)).modelSelection).toEqual({
+        instanceId: ProviderInstanceId.make("codex"),
+        model: DEFAULT_MODEL,
+      });
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
 );

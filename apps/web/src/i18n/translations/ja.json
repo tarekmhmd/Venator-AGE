@@ -6413,6 +6413,8 @@
   "abd95723403df0ca": [["project"], " で新しいスレッド"],
   "7ad1ff3a368cfe88": "新しいスレッドの作成先...",
   "571ffaa4bc0b1432": "プロジェクトなしで新しいスレッド",
+  "f472c6cd157d4d7a": "スレッドをインポート",
+  "eb45f57937e9d20b": "Continue or copy conversations from Claude Code, Codex, Pi, or T3 Code",
   "9a9813c9ac981d18": "問題をトリアージ",
   "e11e974339bb75ad": "エージェントが T3 Code の問題を調査し、Issue の作成を手伝います",
   "cfbdf75fdb0c8102": "カスタムフロントエンド",
@@ -6678,7 +6680,6 @@
   "9c170b740c6ee6ef": "一般設定",
   "b4030b5e5856e9dd": "プロファイルとエージェント",
   "ad316fcbc8c3b93e": "カスタマイズと設定",
-  "f472c6cd157d4d7a": "スレッドをインポート",
   "957eba58a87e9277": "新しいウィンドウ",
   "e1406cb6c1428090": "未来の有効な日時を選択してください。",
   "578d93cf12c118e9": "正の期間を入力してください。",
@@ -7231,36 +7232,149 @@
   "c65de112b48a66ed": "ペアリングリンクを追加",
   "bc8ab792af1d656f": "コンピューターで実行:",
   "0ba14e4e920cfa00": "またはデスクトップアプリをダウンロード",
-  "8381b2efef5332ad": "選択したスレッドを続行できませんでした。元の履歴は変更されていません。",
-  "1b0ccb93c68557da": "新しい会話にコンテキストをインポートする前に、プロジェクトを開いてください。",
-  "2a16d6f5ed013e51": "新しい会話を開けませんでした。元のスレッドは変更されていません。",
-  "4d06464be65262c7": "Claude Code、Codex、Antigravity、T3 Code の会話を VENATOR に取り込みます。元のスレッドを続行するか、そのコンテキストを新しい会話にコピーするかを選べます。",
-  "f90f0350d232b28f": "スレッドを絞り込み",
-  "7a06c344a44a1337": "選択を解除",
-  "9dd213c5175c8eca": "すべて選択",
-  "9cec2fd3183ff871": "他のエージェントの会話を検索しています…",
-  "fb2a588454b9c131": "他のエージェントの会話が見つかりませんでした。",
-  "2548c3e6d3e1982f": "このフィルターに一致するスレッドはありません。",
+  "a5f7a2be213b6c6b": "Bring conversations from Claude Code, Codex, Pi, or T3 Code into VENATOR. Choose whether to continue the original session or copy its full history into a new conversation.",
+  "fcc3128b08de70fe": "プロジェクトを選択",
+  "e7b0ce2498bfc59a": "VENATOR projects",
+  "4b05e193aa384955": "Other folders with agent sessions",
   "cc81d7aa968a3238": "VENATOR プロジェクトなし",
-  "30bcaabf1f86e672": "1 件のメッセージ",
-  "3bb6342e50a484e9": [["_gt_1"], " 件のメッセージ"],
-  "7f96f0518e0df029": "スレッドを続行すると、その履歴が VENATOR のプロジェクトにインポートされます。コンテキストのインポートでは新しい下書きが作成されるだけで、元の会話が変更、移動、削除されることはありません。",
-  "554e21b8e7c3695c": "1 件選択中",
-  "e0a9f98e9040737d": [["_gt_1"], " 件選択中"],
-  "744985ab3a0d1e4e": "キャンセル",
-  "e544353b2d8a5979": "開いています…",
-  "f906ba3bce82a8b7": "コンテキストを新しい会話にインポート",
-  "d4a6dda40fa4038d": "続行しています…",
-  "3edc1222b4ff5c6a": "元のスレッドを続行",
-  "8bb233246bd327a6": [
+  "eeadc1f1dae8b855": [
     [
       "count",
       "plural",
       {
-        "other": [["path"], " で ", ["count"], " 件の会話が見つかりました"]
+        "one": [
+          "Add ",
+          ["path"],
+          " as a VENATOR project before importing its 1 discovered session."
+        ],
+        "other": [
+          "Add ",
+          ["path"],
+          " as a VENATOR project before importing its ",
+          ["count"],
+          " discovered sessions."
+        ]
       }
     ]
   ],
+  "1fe08524581b7411": "Looking for projects and agent sessions…",
+  "1d4ff4374f343b9b": "No VENATOR project is open yet. Add a project folder first to list and import its sessions.",
+  "48f790c472697fee": "Importing reads the source conversation without modifying, moving, or deleting it.",
+  "744985ab3a0d1e4e": "キャンセル",
+  "00b5a800644e1026": "Copy into a new conversation",
+  "8c86aa28b9e4e3b8": "Continue original session",
+  "133c48a3ebc5a98d": "Could not copy the selected sessions. Their original conversations were left untouched.",
+  "2878bf908256470e": "Could not continue the selected sessions. Their original conversations were left untouched.",
+  "e11f1de0780ec65b": [
+    [
+      "imported",
+      "plural",
+      {
+        "one": [["imported"], " session imported"],
+        "other": [["imported"], " sessions imported"]
+      }
+    ],
+    ", ",
+    [
+      "skipped",
+      "plural",
+      {
+        "one": [["skipped"], " could not be imported. See the server log."],
+        "other": [["skipped"], " could not be imported. See the server log."]
+      }
+    ]
+  ],
+  "1bf4cb07b12e8bfc": [
+    [
+      "skipped",
+      "plural",
+      {
+        "one": "1 selected session could not be imported. See the server log.",
+        "other": [["skipped"], " selected sessions could not be imported. See the server log."]
+      }
+    ]
+  ],
+  "b47ca00a48eb7cad": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 selected session was already copied into this project.",
+        "other": [["count"], " selected sessions were already copied into this project."]
+      }
+    ]
+  ],
+  "9766336d65ea261d": "No selected sessions were imported.",
+  "e523781c6c5812a5": "Filter sessions",
+  "7a06c344a44a1337": "選択を解除",
+  "9dd213c5175c8eca": "すべて選択",
+  "03245276525723fe": "Refresh sessions",
+  "f3df3ef84126e598": "Loading sessions…",
+  "6958c12e7c5bf16f": "再試行",
+  "935e45d3cf19cde4": "No conversations from other agents were found for this project.",
+  "3b876f74b68a8ee2": "No sessions match this filter.",
+  "b96b4264b607f97a": "Already continued",
+  "f597169395a0589b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Already copied",
+        "other": ["Copied ", ["count"], " times"]
+      }
+    ]
+  ],
+  "81656b2875b64367": "Copy only",
+  "8a809fd0a8fd7934": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 message",
+        "other": [["count"], " messages"]
+      }
+    ]
+  ],
+  "55cea8464b1dcf40": ["(", ["count"], " earlier omitted)"],
+  "a2bd34585717fb4a": [
+    "Showing ",
+    ["shown"],
+    " of ",
+    ["total"],
+    ". Older sessions are not listed."
+  ],
+  "435b6f1ea32d46b3": ["Showing ", ["shown"], ". Older sessions are not listed."],
+  "8ca58ea66af2bf44": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Continue original session is disabled because 1 selected session cannot be resumed natively. Use Copy into a new conversation instead.",
+        "other": [
+          "Continue original session is disabled because ",
+          ["count"],
+          " selected sessions cannot be resumed natively. Use Copy into a new conversation instead."
+        ]
+      }
+    ]
+  ],
+  "be8b24dc3fab2790": "Create another copy",
+  "1ee39d179629c4ed": "This connection does not have permission to import threads.",
+  "d4f879249a73c917": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 selected",
+        "other": [["count"], " selected"]
+      }
+    ]
+  ],
+  "d8eca5a03471fa48": "Copying…",
+  "d4a6dda40fa4038d": "続行しています…",
+  "e6cf79030c3651e1": "T3 Code sessions can only be copied into a new conversation.",
+  "35e8ffec350310fc": "This session ID cannot be resumed natively; copy it into a new conversation instead.",
+  "d175bdcbcb6d047e": "This session cannot be resumed natively.",
   "0e79b7a6508a6286": "次に",
   "363b9991fa23d36b": [
     "すでに ",
@@ -7331,7 +7445,6 @@
   "870b48c4ace8376f": [["name"], " のクローンをキャンセルしました"],
   "0d56a11efaf66ce6": [["name"], " をクローンできませんでした"],
   "84d76d3ec5a94203": "クローンに失敗しました。",
-  "6958c12e7c5bf16f": "再試行",
   "2722434ea4c58f16": "クローンを再試行できませんでした",
   "006696ad3b4cd3fd": "プロジェクトを削除",
   "f09f5d0ff34c855e": [["labels"], " にもあります"],
@@ -11590,6 +11703,7 @@
   "9a17753b519411c1": "リンクは t3.chat で確認します。",
   "1cfb37b6d2f91c9e": "リンクを解除しています…",
   "924e0352121dc0b3": "リンクを解除",
+  "e544353b2d8a5979": "開いています…",
   "7a4db055ee56bc24": "T3 Chat をリンク",
   "047c980f665d118c": [
     "Premier · 最大 ",
@@ -18592,7 +18706,6 @@
   "54a91ff60df73f67": "実行場所",
   "38a217dd7e45602f": "利用できない環境",
   "7fb7c49543b38696": "例: Sentry の Issue を確認",
-  "fcc3128b08de70fe": "プロジェクトを選択",
   "855b8ea5de8616f2": "チェックアウトのパス",
   "86d681e02962bb29": "プロンプト",
   "e5e19dc51cb59522": "実行のたびにエージェントに何をさせますか？",

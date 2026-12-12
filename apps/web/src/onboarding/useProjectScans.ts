@@ -9,12 +9,21 @@ import { environmentAtomList, environmentIdsKey } from "../state/environmentAtom
 import { formatEnvironmentQueryError } from "../state/query";
 
 const scanAtom = (environmentId: EnvironmentId) => agentSessionScan({ environmentId, input: {} });
+const scanWithT3Atom = (environmentId: EnvironmentId) =>
+  agentSessionScan({ environmentId, input: { includeT3Code: true } });
 const projectScansAtom = environmentAtomList("web-project-scans", scanAtom);
+const projectScansWithT3Atom = environmentAtomList("web-project-scans-t3", scanWithT3Atom);
 
-export function useProjectScans(environmentIds: readonly EnvironmentId[]) {
+export function useProjectScans(
+  environmentIds: readonly EnvironmentId[],
+  options?: { readonly includeT3Code?: boolean },
+) {
   const resolve = useMessages();
   const registry = useContext(RegistryContext);
-  const results = useAtomValue(projectScansAtom(environmentIdsKey(environmentIds)));
+  const includeT3Code = options?.includeT3Code === true;
+  const results = useAtomValue(
+    (includeT3Code ? projectScansWithT3Atom : projectScansAtom)(environmentIdsKey(environmentIds)),
+  );
   return environmentIds.map((environmentId, index) => {
     const result = results[index]!;
     return {
@@ -22,7 +31,7 @@ export function useProjectScans(environmentIds: readonly EnvironmentId[]) {
       data: AsyncResult.getOrElse(result, () => null),
       error: result._tag === "Failure" ? formatEnvironmentQueryError(result.cause, resolve) : null,
       isPending: result.waiting || result._tag === "Initial",
-      refresh: () => registry.refresh(scanAtom(environmentId)),
+      refresh: () => registry.refresh((includeT3Code ? scanWithT3Atom : scanAtom)(environmentId)),
     };
   });
 }

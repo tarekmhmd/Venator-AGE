@@ -34,6 +34,7 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
+import * as T3CodeDatabaseReader from "./T3CodeDatabaseReader.ts";
 
 const makeProjectShell = (workspaceRoot: string): OrchestrationProjectShell => ({
   id: ProjectId.make("project-1"),
@@ -57,6 +58,7 @@ interface ScannerTestInput {
   readonly claudeHomePath: string;
   readonly codexHomePath: string;
   readonly piAgentDir?: string;
+  readonly t3CodeCandidateDirs?: ReadonlyArray<string>;
   readonly importedWorkspaceRoots?: ReadonlyArray<string>;
   readonly configBaseDir?: string;
   readonly providerInstances?: ContractServerSettings["providerInstances"];
@@ -129,6 +131,7 @@ const layerScannerTest = (input: ScannerTestInput) =>
         ),
         layerProjectStore(input.importedWorkspaceRoots ?? []),
         layerRuntimeRepository(input.importedTranscripts),
+        Layer.succeed(T3CodeDatabaseReader.T3CodeCandidateDirs, input.t3CodeCandidateDirs ?? []),
       ),
     ),
   );
@@ -136,7 +139,7 @@ const layerScannerTest = (input: ScannerTestInput) =>
 const runScan = (input: ScannerTestInput) =>
   Effect.gen(function* () {
     const scanner = yield* AgentSessionScanner.AgentSessionScanner;
-    return yield* scanner.scan;
+    return yield* scanner.scan();
   }).pipe(Effect.provide(layerScannerTest(input)));
 
 const runRecentThreadOutcomes = (input: ScannerTestInput & { readonly workspaceRoot: string }) =>
@@ -1469,7 +1472,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
 
         yield* Effect.gen(function* () {
           const scanner = yield* AgentSessionScanner.AgentSessionScanner;
-          const scan = yield* scanner.scan;
+          const scan = yield* scanner.scan();
           expect.soft(scan.candidates.map((candidate) => candidate.threadCount)).toEqual([4]);
           const outcomes = yield* Stream.runCollect(scanner.recentThreads(workspace));
           expect(
@@ -2052,4 +2055,426 @@ describe("parseAgentSessionTranscript", () => {
         : { title: thread.title, texts: thread.messages.map((message) => message.text) },
     ).toEqual(expected);
   });
+});
+
+it.layer(NodeServices.layer)("AgentSessionScanner.projectSessions", (it) => {
+  it.effect(
+    "lists per-session transcripts and T3 Code fixture threads read-only without mutating source files",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* makeTempDir("scanner-project-sessions-");
+        const projectDir = path.join(tempDir, "repo");
+        const claudeHomePath = path.join(tempDir, "claude");
+        const codexHomePath = path.join(tempDir, "codex");
+        const t3UserdataDir = path.join(tempDir, "t3-instance", "userdata");
+        const brokenUserdataDir = path.join(tempDir, "broken-instance", "userdata");
+        yield* fs.makeDirectory(projectDir, { recursive: true });
+        yield* fs.makeDirectory(t3UserdataDir, { recursive: true });
+        yield* fs.makeDirectory(brokenUserdataDir, { recursive: true });
+
+        const claudeSessionId = "11111111-1111-4111-8111-111111111111";
+        const claudeFile = path.join(
+          claudeHomePath,
+          "projects",
+          "repo",
+          `${claudeSessionId}.jsonl`,
+        );
+        yield* writeTranscript({
+          filePath: claudeFile,
+          mtimeMs: Date.parse("2026-08-20T10:00:00.000Z"),
+          contents: [
+            JSON.stringify({
+              type: "user",
+              cwd: projectDir,
+              sessionId: claudeSessionId,
+              timestamp: "2026-08-20T09:55:00.000Z",
+              message: { role: "user", content: "Explain the scanner" },
+            }),
+            JSON.stringify({
+              type: "assistant",
+              cwd: projectDir,
+              sessionId: claudeSessionId,
+              timestamp: "2026-08-20T09:56:00.000Z",
+              message: {
+                role: "assistant",
+                model: "claude-sonnet-4-5",
+                content: [{ type: "text", text: "It streams JSONL files." }],
+              },
+            }),
+          ].join("\n"),
+        });
+
+        const t3DbPath = path.join(t3UserdataDir, "statev2.sqlite");
+        const validDb = new NodeSqlite.DatabaseSync(t3DbPath);
+        try {
+          validDb.exec(`
+            CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT NOT NULL, deleted_at TEXT);
+            CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, payload_json TEXT NOT NULL);
+            CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL, payload_json TEXT NOT NULL);
+          `);
+          validDb.prepare("INSERT INTO projection_projects VALUES ('p1', ?, NULL)").run(projectDir);
+          validDb
+            .prepare(
+              "INSERT INTO orchestration_v2_projection_threads VALUES ('t3-thread-1', 'p1', 'T3 Code thread', '2026-08-21T10:00:00.000Z', '2026-08-21T11:00:00.000Z', NULL, ?)",
+            )
+            .run(JSON.stringify({ modelSelection: { instanceId: "codex", model: "gpt-5.4" } }));
+          validDb
+            .prepare(
+              "INSERT INTO orchestration_v2_projection_messages VALUES ('m1', 't3-thread-1', 'user', '2026-08-21T10:00:00.000Z', ?)",
+            )
+            .run(JSON.stringify({ text: "Hello from T3 Code" }));
+        } finally {
+          validDb.close();
+        }
+
+        const brokenDbPath = path.join(brokenUserdataDir, "statev2.sqlite");
+        const brokenDb = new NodeSqlite.DatabaseSync(brokenDbPath);
+        try {
+          brokenDb.exec("CREATE TABLE unexpected_schema (id TEXT PRIMARY KEY)");
+        } finally {
+          brokenDb.close();
+        }
+
+        const beforeClaudeBytes = yield* fs.readFile(claudeFile);
+        const beforeClaudeMtime = Option.getOrUndefined(
+          (yield* fs.stat(claudeFile)).mtime,
+        )?.getTime();
+        const beforeT3Bytes = yield* fs.readFile(t3DbPath);
+        const beforeT3Mtime = Option.getOrUndefined((yield* fs.stat(t3DbPath)).mtime)?.getTime();
+
+        const result = yield* Effect.gen(function* () {
+          const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+          return yield* scanner.projectSessions(projectDir);
+        }).pipe(
+          Effect.provide(
+            layerScannerTest({
+              claudeHomePath,
+              codexHomePath,
+              t3CodeCandidateDirs: [t3UserdataDir, brokenUserdataDir],
+            }),
+          ),
+        );
+
+        expect(result.sessions.map((entry) => entry.thread.source).toSorted()).toEqual([
+          "claudeAgent",
+          "t3code",
+        ]);
+        expect(result.sourceErrors).toHaveLength(1);
+        expect(result.sourceErrors[0]).toMatchObject({
+          source: "t3code",
+          code: "unsupported_schema",
+          path: brokenDbPath,
+        });
+
+        const afterClaudeBytes = yield* fs.readFile(claudeFile);
+        const afterClaudeMtime = Option.getOrUndefined(
+          (yield* fs.stat(claudeFile)).mtime,
+        )?.getTime();
+        const afterT3Bytes = yield* fs.readFile(t3DbPath);
+        const afterT3Mtime = Option.getOrUndefined((yield* fs.stat(t3DbPath)).mtime)?.getTime();
+        expect(Buffer.compare(Buffer.from(afterClaudeBytes), Buffer.from(beforeClaudeBytes))).toBe(
+          0,
+        );
+        expect(afterClaudeMtime).toBe(beforeClaudeMtime);
+        expect(Buffer.compare(Buffer.from(afterT3Bytes), Buffer.from(beforeT3Bytes))).toBe(0);
+        expect(afterT3Mtime).toBe(beforeT3Mtime);
+      }),
+  );
+
+  it.effect(
+    "reports truncated and totalCount when transcript count exceeds the per-project cap",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* makeTempDir("t3code-truncated-list-");
+        const claudeHomePath = path.join(tempDir, "claude");
+        const codexHomePath = path.join(tempDir, "codex");
+        const projectDir = path.join(tempDir, "repo");
+        yield* fs.makeDirectory(projectDir, { recursive: true });
+
+        const baseMs = Date.parse("2026-08-20T10:00:00.000Z");
+        for (let index = 0; index < 102; index += 1) {
+          const suffix = String(index).padStart(12, "0");
+          const sessionId = `11111111-1111-4111-8111-${suffix}`;
+          const filePath = path.join(claudeHomePath, "projects", "repo", `${sessionId}.jsonl`);
+          yield* writeTranscript({
+            filePath,
+            mtimeMs: baseMs + index * 1000,
+            contents: [
+              JSON.stringify({
+                type: "user",
+                cwd: projectDir,
+                sessionId,
+                timestamp: DateTime.formatIso(DateTime.makeUnsafe(baseMs + index * 1000)),
+                message: { role: "user", content: `Prompt ${index}` },
+              }),
+              JSON.stringify({
+                type: "assistant",
+                cwd: projectDir,
+                sessionId,
+                timestamp: DateTime.formatIso(DateTime.makeUnsafe(baseMs + index * 1000 + 500)),
+                message: { role: "assistant", content: [{ type: "text", text: `Reply ${index}` }] },
+              }),
+            ].join("\n"),
+          });
+        }
+
+        const result = yield* Effect.gen(function* () {
+          const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+          return yield* scanner.projectSessions(projectDir, { includeMessages: false });
+        }).pipe(
+          Effect.provide(
+            layerScannerTest({
+              claudeHomePath,
+              codexHomePath,
+              t3CodeCandidateDirs: [],
+            }),
+          ),
+        );
+
+        expect(result.sessions).toHaveLength(100);
+        expect(result.truncated).toBe(true);
+        expect(result.totalCount).toBe(102);
+      }),
+  );
+
+  it.effect(
+    "does not set truncated when fewer sessions than the cap exist, even with per-session omitted messages or unrelated discovery truncation",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* makeTempDir("t3code-not-truncated-list-");
+        const claudeHomePath = path.join(tempDir, "claude");
+        const codexHomePath = path.join(tempDir, "codex");
+        const projectDir = path.join(tempDir, "repo");
+        yield* fs.makeDirectory(projectDir, { recursive: true });
+
+        const baseMs = Date.parse("2026-08-20T10:00:00.000Z");
+        const longSessionId = "11111111-1111-4111-8111-000000000001";
+        const longLines: Array<string> = [];
+        for (let i = 0; i < 206; i += 1) {
+          const role = i % 2 === 0 ? "user" : "assistant";
+          longLines.push(
+            JSON.stringify({
+              type: role,
+              cwd: projectDir,
+              sessionId: longSessionId,
+              timestamp: DateTime.formatIso(DateTime.makeUnsafe(baseMs + i * 1000)),
+              message:
+                role === "user"
+                  ? { role: "user", content: `Prompt ${i}` }
+                  : { role: "assistant", content: [{ type: "text", text: `Reply ${i}` }] },
+            }),
+          );
+        }
+        yield* writeTranscript({
+          filePath: path.join(claudeHomePath, "projects", "repo", `${longSessionId}.jsonl`),
+          mtimeMs: baseMs + 500_000,
+          contents: longLines.join("\n"),
+        });
+
+        const shortSessionId = "11111111-1111-4111-8111-000000000002";
+        yield* writeTranscript({
+          filePath: path.join(claudeHomePath, "projects", "repo", `${shortSessionId}.jsonl`),
+          mtimeMs: baseMs + 600_000,
+          contents: [
+            JSON.stringify({
+              type: "user",
+              cwd: projectDir,
+              sessionId: shortSessionId,
+              timestamp: DateTime.formatIso(DateTime.makeUnsafe(baseMs + 600_000)),
+              message: { role: "user", content: "Short prompt" },
+            }),
+            JSON.stringify({
+              type: "assistant",
+              cwd: projectDir,
+              sessionId: shortSessionId,
+              timestamp: DateTime.formatIso(DateTime.makeUnsafe(baseMs + 600_500)),
+              message: { role: "assistant", content: [{ type: "text", text: "Short reply" }] },
+            }),
+          ].join("\n"),
+        });
+
+        // Unrelated file in another project dir with > MAX_METADATA_RECORDS_PER_TRANSCRIPT lines
+        // and no cwd triggers global metadata truncation without dropping any session for projectDir.
+        yield* writeTranscript({
+          filePath: path.join(
+            claudeHomePath,
+            "projects",
+            "other-repo",
+            "22222222-2222-4222-8222-000000000001.jsonl",
+          ),
+          mtimeMs: baseMs + 700_000,
+          contents: Array.from({ length: 1005 }, (_, i) =>
+            JSON.stringify({ type: "progress", index: i }),
+          ).join("\n"),
+        });
+
+        const result = yield* Effect.gen(function* () {
+          const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+          return yield* scanner.projectSessions(projectDir, { includeMessages: false });
+        }).pipe(
+          Effect.provide(
+            layerScannerTest({
+              claudeHomePath,
+              codexHomePath,
+              t3CodeCandidateDirs: [],
+            }),
+          ),
+        );
+
+        expect(result.sessions).toHaveLength(2);
+        expect(result.truncated).toBe(false);
+        expect(result.totalCount).toBe(2);
+        const longSession = result.sessions.find(
+          (entry) => entry.thread.providerSessionId === longSessionId,
+        );
+        expect(longSession?.thread.omittedMessageCount).toBeGreaterThan(0);
+      }),
+  );
+
+  it.effect(
+    "lists sessions for an explicitly requested scratch root under ~/Documents/Codex while scan() omits it",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* makeTempDir("t3code-codex-scratch-root-");
+        const homeDir = path.join(tempDir, "home");
+        const claudeHomePath = path.join(tempDir, "claude");
+        const codexHomePath = path.join(tempDir, "codex");
+        const scratchProjectDir = path.join(homeDir, "Documents", "Codex", "2026-12-07", "x");
+        yield* fs.makeDirectory(scratchProjectDir, { recursive: true });
+
+        const sessionId = "019d0000-0000-7000-8000-000000000001";
+        const rolloutPath = path.join(
+          codexHomePath,
+          "sessions",
+          "2026",
+          "12",
+          "07",
+          `rollout-2026-12-07T10-00-00-${sessionId}.jsonl`,
+        );
+        const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+        yield* writeTranscript({
+          filePath: rolloutPath,
+          mtimeMs: nowMs - 60_000,
+          contents: [
+            encodeTranscriptRecord({
+              type: "session_meta",
+              payload: { id: sessionId, cwd: scratchProjectDir },
+            }),
+            encodeTranscriptRecord({
+              type: "turn_context",
+              payload: { cwd: scratchProjectDir },
+            }),
+            encodeTranscriptRecord({
+              type: "event_msg",
+              payload: { type: "user_message", message: "Inspect Codex Desktop session" },
+            }),
+          ].join("\n"),
+        });
+
+        const scannerLayer = layerScannerTest({
+          claudeHomePath,
+          codexHomePath,
+          t3CodeCandidateDirs: [],
+        });
+
+        const projectResult = yield* Effect.gen(function* () {
+          const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+          return yield* scanner.projectSessions(scratchProjectDir, { includeMessages: false });
+        }).pipe(
+          Effect.provide(scannerLayer),
+          Effect.provideService(HostProcess.HomeDirectory, homeDir),
+        );
+
+        expect(projectResult.sessions).toHaveLength(1);
+        expect(projectResult.sessions[0]?.thread.providerSessionId).toBe(sessionId);
+        expect(projectResult.truncated).toBe(false);
+
+        const scanResult = yield* runScan({
+          claudeHomePath,
+          codexHomePath,
+          t3CodeCandidateDirs: [],
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, homeDir));
+
+        expect(
+          scanResult.candidates.some((candidate) => candidate.path === scratchProjectDir),
+        ).toBe(false);
+      }),
+  );
+
+  it.effect(
+    "excludes T3 Code from default onboarding scan and caches unchanged T3 DB across repeated includeT3Code scans",
+    () =>
+      Effect.gen(function* () {
+        const realFs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* makeTempDir("t3code-scan-cache-");
+        const claudeHomePath = path.join(tempDir, "claude");
+        const codexHomePath = path.join(tempDir, "codex");
+        const t3UserdataDir = path.join(tempDir, "other-t3", "userdata");
+        const projectDir = path.join(tempDir, "repo");
+        yield* realFs.makeDirectory(t3UserdataDir, { recursive: true });
+        yield* realFs.makeDirectory(projectDir, { recursive: true });
+
+        const t3DbPath = path.join(t3UserdataDir, "statev2.sqlite");
+        const db = new NodeSqlite.DatabaseSync(t3DbPath);
+        try {
+          db.exec(`
+            CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT NOT NULL, deleted_at TEXT);
+            CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, archived_at TEXT, deleted_at TEXT, payload_json TEXT NOT NULL);
+            CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL, payload_json TEXT NOT NULL);
+          `);
+          db.prepare("INSERT INTO projection_projects VALUES ('p1', ?, NULL)").run(projectDir);
+          db.prepare(
+            "INSERT INTO orchestration_v2_projection_threads VALUES ('t3-1', 'p1', 'T3 thread', '2026-08-21T10:00:00.000Z', '2026-08-21T11:00:00.000Z', NULL, NULL, ?)",
+          ).run(JSON.stringify({}));
+          db.prepare(
+            "INSERT INTO orchestration_v2_projection_messages VALUES ('m1', 't3-1', 'user', '2026-08-21T10:00:00.000Z', ?)",
+          ).run(JSON.stringify({ text: "Hello from T3" }));
+        } finally {
+          db.close();
+        }
+
+        let dbCopyCalls = 0;
+        const countingFs = FileSystem.FileSystem.of({
+          ...realFs,
+          copyFile: (fromPath, toPath) => {
+            if (fromPath === t3DbPath) dbCopyCalls += 1;
+            return realFs.copyFile(fromPath, toPath);
+          },
+        });
+
+        const { onboardingScan, firstT3Scan, secondT3Scan } = yield* Effect.gen(function* () {
+          const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+          const onboardingScan = yield* scanner.scan();
+          const firstT3Scan = yield* scanner.scan({ includeT3Code: true });
+          const secondT3Scan = yield* scanner.scan({ includeT3Code: true });
+          return { onboardingScan, firstT3Scan, secondT3Scan };
+        }).pipe(
+          Effect.provide(
+            layerScannerTest({
+              claudeHomePath,
+              codexHomePath,
+              t3CodeCandidateDirs: [t3UserdataDir],
+            }).pipe(Layer.provide(Layer.succeed(FileSystem.FileSystem, countingFs))),
+          ),
+        );
+
+        expect(onboardingScan.candidates).toEqual([]);
+        expect(firstT3Scan.candidates).toHaveLength(1);
+        expect(firstT3Scan.candidates[0]).toMatchObject({
+          sources: ["t3code"],
+          threadCount: 1,
+        });
+        expect(secondT3Scan.candidates).toEqual(firstT3Scan.candidates);
+        expect(dbCopyCalls).toBe(1);
+      }),
+  );
 });
