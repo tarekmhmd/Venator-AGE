@@ -2242,6 +2242,174 @@ it.layer(NodeServices.layer)("AgentSessionScanner.projectSessions", (it) => {
   );
 
   it.effect(
+    "does not set truncated when fewer sessions than the cap exist, even with per-session omitted messages or unrelated discovery truncation",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* makeTempDir("t3code-not-truncated-list-");
+        const claudeHomePath = path.join(tempDir, "claude");
+        const codexHomePath = path.join(tempDir, "codex");
+        const projectDir = path.join(tempDir, "repo");
+        yield* fs.makeDirectory(projectDir, { recursive: true });
+
+        const baseMs = Date.parse("2026-08-20T10:00:00.000Z");
+        const longSessionId = "11111111-1111-4111-8111-000000000001";
+        const longLines: Array<string> = [];
+        for (let i = 0; i < 206; i += 1) {
+          const role = i % 2 === 0 ? "user" : "assistant";
+          longLines.push(
+            JSON.stringify({
+              type: role,
+              cwd: projectDir,
+              sessionId: longSessionId,
+              timestamp: DateTime.formatIso(DateTime.makeUnsafe(baseMs + i * 1000)),
+              message:
+                role === "user"
+                  ? { role: "user", content: `Prompt ${i}` }
+                  : { role: "assistant", content: [{ type: "text", text: `Reply ${i}` }] },
+            }),
+          );
+        }
+        yield* writeTranscript({
+          filePath: path.join(claudeHomePath, "projects", "repo", `${longSessionId}.jsonl`),
+          mtimeMs: baseMs + 500_000,
+          contents: longLines.join("\n"),
+        });
+
+        const shortSessionId = "11111111-1111-4111-8111-000000000002";
+        yield* writeTranscript({
+          filePath: path.join(claudeHomePath, "projects", "repo", `${shortSessionId}.jsonl`),
+          mtimeMs: baseMs + 600_000,
+          contents: [
+            JSON.stringify({
+              type: "user",
+              cwd: projectDir,
+              sessionId: shortSessionId,
+              timestamp: DateTime.formatIso(DateTime.makeUnsafe(baseMs + 600_000)),
+              message: { role: "user", content: "Short prompt" },
+            }),
+            JSON.stringify({
+              type: "assistant",
+              cwd: projectDir,
+              sessionId: shortSessionId,
+              timestamp: DateTime.formatIso(DateTime.makeUnsafe(baseMs + 600_500)),
+              message: { role: "assistant", content: [{ type: "text", text: "Short reply" }] },
+            }),
+          ].join("\n"),
+        });
+
+        // Unrelated file in another project dir with > MAX_METADATA_RECORDS_PER_TRANSCRIPT lines
+        // and no cwd triggers global metadata truncation without dropping any session for projectDir.
+        yield* writeTranscript({
+          filePath: path.join(
+            claudeHomePath,
+            "projects",
+            "other-repo",
+            "22222222-2222-4222-8222-000000000001.jsonl",
+          ),
+          mtimeMs: baseMs + 700_000,
+          contents: Array.from({ length: 1005 }, (_, i) =>
+            JSON.stringify({ type: "progress", index: i }),
+          ).join("\n"),
+        });
+
+        const result = yield* Effect.gen(function* () {
+          const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+          return yield* scanner.projectSessions(projectDir, { includeMessages: false });
+        }).pipe(
+          Effect.provide(
+            layerScannerTest({
+              claudeHomePath,
+              codexHomePath,
+              t3CodeCandidateDirs: [],
+            }),
+          ),
+        );
+
+        expect(result.sessions).toHaveLength(2);
+        expect(result.truncated).toBe(false);
+        expect(result.totalCount).toBe(2);
+        const longSession = result.sessions.find(
+          (entry) => entry.thread.providerSessionId === longSessionId,
+        );
+        expect(longSession?.thread.omittedMessageCount).toBeGreaterThan(0);
+      }),
+  );
+
+  it.effect(
+    "lists sessions for an explicitly requested scratch root under ~/Documents/Codex while scan() omits it",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* makeTempDir("t3code-codex-scratch-root-");
+        const homeDir = path.join(tempDir, "home");
+        const claudeHomePath = path.join(tempDir, "claude");
+        const codexHomePath = path.join(tempDir, "codex");
+        const scratchProjectDir = path.join(homeDir, "Documents", "Codex", "2026-12-07", "x");
+        yield* fs.makeDirectory(scratchProjectDir, { recursive: true });
+
+        const sessionId = "019d0000-0000-7000-8000-000000000001";
+        const rolloutPath = path.join(
+          codexHomePath,
+          "sessions",
+          "2026",
+          "12",
+          "07",
+          `rollout-2026-12-07T10-00-00-${sessionId}.jsonl`,
+        );
+        const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+        yield* writeTranscript({
+          filePath: rolloutPath,
+          mtimeMs: nowMs - 60_000,
+          contents: [
+            encodeTranscriptRecord({
+              type: "session_meta",
+              payload: { id: sessionId, cwd: scratchProjectDir },
+            }),
+            encodeTranscriptRecord({
+              type: "turn_context",
+              payload: { cwd: scratchProjectDir },
+            }),
+            encodeTranscriptRecord({
+              type: "event_msg",
+              payload: { type: "user_message", message: "Inspect Codex Desktop session" },
+            }),
+          ].join("\n"),
+        });
+
+        const scannerLayer = layerScannerTest({
+          claudeHomePath,
+          codexHomePath,
+          t3CodeCandidateDirs: [],
+        });
+
+        const projectResult = yield* Effect.gen(function* () {
+          const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+          return yield* scanner.projectSessions(scratchProjectDir, { includeMessages: false });
+        }).pipe(
+          Effect.provide(scannerLayer),
+          Effect.provideService(HostProcess.HomeDirectory, homeDir),
+        );
+
+        expect(projectResult.sessions).toHaveLength(1);
+        expect(projectResult.sessions[0]?.thread.providerSessionId).toBe(sessionId);
+        expect(projectResult.truncated).toBe(false);
+
+        const scanResult = yield* runScan({
+          claudeHomePath,
+          codexHomePath,
+          t3CodeCandidateDirs: [],
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, homeDir));
+
+        expect(
+          scanResult.candidates.some((candidate) => candidate.path === scratchProjectDir),
+        ).toBe(false);
+      }),
+  );
+
+  it.effect(
     "excludes T3 Code from default onboarding scan and caches unchanged T3 DB across repeated includeT3Code scans",
     () =>
       Effect.gen(function* () {
