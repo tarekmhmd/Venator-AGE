@@ -10,7 +10,7 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import "~/index.css";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../test/render";
 
@@ -373,5 +373,167 @@ describe("ImportThreadsDialog", () => {
     await expect
       .element(page.getByText("This connection does not have permission to import threads."))
       .toBeVisible();
+  });
+
+  it("keeps the dialog open with an inline summary on partial failure and refreshes the list", async () => {
+    setup();
+    importSessions.mockResolvedValue({
+      _tag: "Success",
+      value: {
+        importedCount: 1,
+        skippedCount: 2,
+        alreadyCopiedCount: 0,
+        importedThreadIds: [ThreadId.make("copy-2")],
+        alreadyCopiedThreadIds: [],
+        alreadyCopiedSessionKeys: [],
+      },
+    });
+    await using _screen = await renderHost();
+
+    await act(() => openImportThreadsDialog({ environmentId, projectId }));
+
+    await page.getByRole("checkbox", { name: /Fix build pipeline/ }).click();
+    await page.getByRole("checkbox", { name: /Migrate the sidebar/ }).click();
+    await page.getByRole("button", { name: "Copy into a new conversation" }).click();
+
+    await expect.element(page.getByRole("dialog", { name: "Import threads" })).toBeVisible();
+    await expect
+      .element(page.getByText("1 session imported, 2 could not be imported. See the server log."))
+      .toBeVisible();
+    expect(refreshAtom).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the dialog open with an error when zero sessions were imported", async () => {
+    setup();
+    importSessions.mockResolvedValue({
+      _tag: "Success",
+      value: {
+        importedCount: 0,
+        skippedCount: 1,
+        importedThreadIds: [],
+      },
+    });
+    await using _screen = await renderHost();
+
+    await act(() => openImportThreadsDialog({ environmentId, projectId }));
+
+    await page.getByRole("checkbox", { name: /Fix build pipeline/ }).click();
+    await page.getByRole("button", { name: "Continue original session" }).click();
+
+    await expect.element(page.getByRole("dialog", { name: "Import threads" })).toBeVisible();
+    await expect
+      .element(page.getByText("1 selected session could not be imported. See the server log."))
+      .toBeVisible();
+    expect(refreshAtom).toHaveBeenCalledTimes(1);
+  });
+
+  it("never includes newly copied sessions in the duplicate-copy confirmation retry", async () => {
+    setup();
+    const t3Key = agentSessionKey("t3code_t3", "t3-thread-1");
+    importSessions
+      .mockResolvedValueOnce({
+        _tag: "Success",
+        value: {
+          importedCount: 1,
+          skippedCount: 0,
+          alreadyCopiedCount: 1,
+          importedThreadIds: [ThreadId.make("copy-codex")],
+          alreadyCopiedThreadIds: [ThreadId.make("copy-1")],
+          alreadyCopiedSessionKeys: [t3Key],
+        },
+      })
+      .mockResolvedValueOnce({
+        _tag: "Success",
+        value: {
+          importedCount: 1,
+          skippedCount: 0,
+          alreadyCopiedCount: 0,
+          importedThreadIds: [ThreadId.make("copy-t3-2")],
+          alreadyCopiedThreadIds: [],
+          alreadyCopiedSessionKeys: [],
+        },
+      });
+    await using _screen = await renderHost();
+
+    await act(() => openImportThreadsDialog({ environmentId, projectId }));
+
+    await page.getByRole("checkbox", { name: /Fix build pipeline/ }).click();
+    await page.getByRole("checkbox", { name: /Migrate the sidebar/ }).click();
+    await page.getByRole("button", { name: "Copy into a new conversation" }).click();
+
+    await expect.element(page.getByRole("button", { name: "Create another copy" })).toBeVisible();
+    await page.getByRole("button", { name: "Create another copy" }).click();
+
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(importSessions).toHaveBeenNthCalledWith(2, {
+      environmentId,
+      input: {
+        projectId,
+        expectedWorkspaceRoot: "/repo",
+        sessionIds: [t3Key],
+        mode: "copy",
+        allowDuplicateCopy: true,
+      },
+    });
+  });
+
+  it("asks nothing instead of falling back to all sessionIds when server reports no already-copied keys", async () => {
+    setup();
+    importSessions.mockResolvedValueOnce({
+      _tag: "Success",
+      value: {
+        importedCount: 1,
+        skippedCount: 0,
+        alreadyCopiedCount: 1,
+        importedThreadIds: [ThreadId.make("copy-codex")],
+        alreadyCopiedThreadIds: [ThreadId.make("copy-unknown")],
+      },
+    });
+    await using _screen = await renderHost();
+
+    await act(() => openImportThreadsDialog({ environmentId, projectId }));
+
+    await page.getByRole("checkbox", { name: /Fix build pipeline/ }).click();
+    await page.getByRole("button", { name: "Copy into a new conversation" }).click();
+
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("blocks closing while an import is running and only closes the dialog instance that started it", async () => {
+    setup();
+    let resolveFirst: ((value: unknown) => void) | undefined;
+    importSessions.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+    await using _screen = await renderHost();
+
+    await act(() => openImportThreadsDialog({ environmentId, projectId }));
+
+    await page.getByRole("checkbox", { name: /Fix build pipeline/ }).click();
+    await page.getByRole("button", { name: "Continue original session" }).click();
+
+    await expect.element(page.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Close" })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("dialog", { name: "Import threads" })).toBeVisible();
+
+    // Opening a new dialog instance while the previous request is still in flight
+    // must not be closed when the earlier request finishes.
+    await act(() => openImportThreadsDialog({ environmentId, projectId }));
+    await act(() => {
+      resolveFirst?.({
+        _tag: "Success",
+        value: {
+          importedCount: 1,
+          skippedCount: 0,
+          importedThreadIds: [ThreadId.make("import:codex:codex-session-1")],
+        },
+      });
+    });
+
+    await expect.element(page.getByRole("dialog", { name: "Import threads" })).toBeVisible();
   });
 });
