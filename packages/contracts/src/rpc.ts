@@ -135,6 +135,7 @@ import {
   AgentSessionImportProjectChangedError,
   AgentSessionImportProjectNotFoundError,
   AgentSessionImportResult,
+  AgentSessionImportSelectionRequiredError,
   AgentSessionListInput,
   AgentSessionListResult,
   AgentSessionScanInput,
@@ -1963,6 +1964,7 @@ const WsAgentSessionsImportRpc = Rpc.make(WS_METHODS.agentSessionsImport, {
   error: Schema.Union([
     AgentSessionImportProjectChangedError,
     AgentSessionImportProjectNotFoundError,
+    AgentSessionImportSelectionRequiredError,
     AgentSessionScanError,
     EnvironmentAuthorizationError,
   ]),
