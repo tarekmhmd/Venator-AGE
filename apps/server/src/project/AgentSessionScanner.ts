@@ -13,7 +13,9 @@ import {
   trimAsciiWhitespace,
   type AgentSessionProjectCandidate,
   type AgentSessionProjectGit,
+  type AgentSessionScanInput,
   type AgentSessionScanResult,
+  type AgentSessionSourceError,
   type ProviderInstanceConfig,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -51,6 +53,7 @@ import {
   createTranscriptJsonSelector,
   TranscriptJsonLimitError,
 } from "./AgentSessionJson.ts";
+import * as T3CodeDatabaseReader from "./T3CodeDatabaseReader.ts";
 
 const TRANSCRIPT_PREFIX_BYTES = 32 * 1024;
 
@@ -225,10 +228,25 @@ export interface AgentSessionThread {
   readonly providerSessionId: string;
   readonly title: string;
   readonly model: string | null;
+  readonly originalProviderInstanceId?: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly messages: ReadonlyArray<AgentSessionThreadMessage>;
+  readonly messageCount?: number;
   readonly omittedMessageCount: number;
+}
+
+export interface AgentSessionProjectSession {
+  readonly thread: AgentSessionThread;
+  readonly source: AgentSessionImportSource;
+  readonly worktree: { readonly path: string; readonly branch: string | null } | null;
+}
+
+export interface AgentSessionProjectSessionsResult {
+  readonly sessions: ReadonlyArray<AgentSessionProjectSession>;
+  readonly sourceErrors: ReadonlyArray<AgentSessionSourceError>;
+  readonly truncated?: boolean;
+  readonly totalCount?: number;
 }
 
 export type AgentSessionRecentThread =
@@ -246,11 +264,21 @@ export type AgentSessionRecentThread =
 export class AgentSessionScanner extends Context.Service<
   AgentSessionScanner,
   {
-    readonly scan: Effect.Effect<AgentSessionScanResult, AgentSessionScanError>;
+    readonly scan: (
+      input?: AgentSessionScanInput,
+    ) => Effect.Effect<AgentSessionScanResult, AgentSessionScanError>;
     readonly recentThreads: (
       workspaceRoot: string,
       completedSources?: ReadonlyArray<AgentSessionImportSource>,
     ) => Stream.Stream<AgentSessionRecentThread, AgentSessionScanError>;
+    readonly projectSessions: (
+      workspaceRoot: string,
+      options?: {
+        readonly includeOld?: boolean;
+        readonly includeMessages?: boolean;
+        readonly sessionIds?: ReadonlyArray<string>;
+      },
+    ) => Effect.Effect<AgentSessionProjectSessionsResult, AgentSessionScanError>;
   }
 >()("t3/project/AgentSessionScanner") {}
 
@@ -2101,109 +2129,343 @@ export const make = Effect.gen(function* () {
   });
 
   let cachedCandidates: Effect.Success<ReturnType<typeof collectCandidates>> | null = null;
+  const configuredT3CodeCandidateDirs = yield* T3CodeDatabaseReader.T3CodeCandidateDirs;
+  const currentDbResolved = path.resolve(serverConfig.dbPath);
+  const t3CodeDatabaseCache = T3CodeDatabaseReader.createT3CodeDatabaseCache();
 
-  const scan: AgentSessionScanner["Service"]["scan"] = Effect.gen(function* () {
-    cachedCandidates = yield* collectCandidates();
-    const { candidates: raw, truncated } = cachedCandidates;
+  const discoverT3CodeDatabases = Effect.fn("AgentSessionScanner.discoverT3CodeDatabases")(
+    function* () {
+      const candidateDirs =
+        configuredT3CodeCandidateDirs ??
+        T3CodeDatabaseReader.defaultT3CodeCandidateDirs(homeDir, path);
+      const currentDbReal = yield* realPathOf(currentDbResolved);
+      const currentDbNormalized = normalizeProjectPathForComparison(currentDbReal);
+      const currentDbStats = yield* statOption(currentDbResolved);
+      const currentDbInode =
+        Option.isSome(currentDbStats) && Option.isSome(currentDbStats.value.ino)
+          ? `${currentDbStats.value.dev}:${currentDbStats.value.ino.value}`
+          : null;
 
-    const merged = new Map<
-      string,
-      {
-        path: string;
-        sources: Array<AgentSessionSource>;
-        threadCount: number;
-        lastActiveAtMs: number | null;
-        git: AgentSessionProjectGit | null;
-      }
-    >();
-    const directoryProjects = yield* resolveDirectoryProjects(
-      raw.flatMap((candidate) => {
-        const expanded = expandHomePath(candidate.cwd.trim(), homeDir);
-        return path.isAbsolute(expanded) ? [path.resolve(expanded)] : [];
-      }),
-    );
+      const discovered: Array<{
+        readonly candidate: T3CodeDatabaseReader.T3CodeDatabaseCandidate;
+        readonly identity: TranscriptIdentity;
+      }> = [];
+      const seenDatabases = new Set<string>();
 
-    for (const candidate of raw) {
-      const expanded = expandHomePath(candidate.cwd.trim(), homeDir);
-      if (!path.isAbsolute(expanded)) continue;
-      const project = directoryProjects.get(path.resolve(expanded));
-      if (project === undefined || project === null) continue;
+      for (const [index, rawDir] of candidateDirs.entries()) {
+        const resolvedDir = path.resolve(expandHomePath(rawDir.trim(), homeDir));
+        const candidate = T3CodeDatabaseReader.t3CodeCandidateForDir(resolvedDir, index, path);
+        const stats = yield* statOption(candidate.databasePath);
+        if (Option.isNone(stats) || stats.value.type !== "File") continue;
 
-      const existing = merged.get(project.key);
-      if (!existing) {
-        merged.set(project.key, {
-          path: project.path,
-          sources: [candidate.source],
-          threadCount: candidate.threadCount,
-          lastActiveAtMs: candidate.lastActiveAtMs,
-          git: project.git,
+        const realDbPath = yield* realPathOf(candidate.databasePath);
+        const normalizedDbPath = normalizeProjectPathForComparison(realDbPath);
+        const dbInode = Option.isSome(stats.value.ino)
+          ? `${stats.value.dev}:${stats.value.ino.value}`
+          : null;
+        if (
+          normalizedDbPath === currentDbNormalized ||
+          (currentDbInode !== null && dbInode !== null && dbInode === currentDbInode)
+        ) {
+          continue;
+        }
+        const dedupeKey = dbInode ?? normalizedDbPath;
+        if (seenDatabases.has(dedupeKey)) continue;
+        seenDatabases.add(dedupeKey);
+
+        discovered.push({
+          candidate,
+          identity: transcriptIdentity(candidate.databasePath, stats.value),
         });
-        continue;
       }
-      if (!existing.sources.includes(candidate.source)) {
-        existing.sources.push(candidate.source);
-      }
-      existing.threadCount += candidate.threadCount;
-      existing.lastActiveAtMs =
-        existing.lastActiveAtMs === null || candidate.lastActiveAtMs === null
-          ? (existing.lastActiveAtMs ?? candidate.lastActiveAtMs)
-          : Math.max(existing.lastActiveAtMs, candidate.lastActiveAtMs);
-    }
 
-    // Resolve persisted roots too; transcripts may use different symlinks to the same directory.
-    const importedProjects = yield* projectStore
-      .listShells()
-      .pipe(
-        Effect.mapError(
-          (cause) => new AgentSessionScanError({ operation: "read-projects", cause }),
+      return discovered;
+    },
+  );
+
+  const mapT3DatabaseError = (
+    error: T3CodeDatabaseReader.T3CodeDatabaseError,
+  ): AgentSessionSourceError => ({
+    source: "t3code",
+    code: error._tag === "T3CodeUnsupportedSchemaError" ? "unsupported_schema" : "read_failed",
+    path: error.databasePath,
+    message: error.message,
+  });
+
+  const collectT3CodeProjectSummaries = Effect.fn(
+    "AgentSessionScanner.collectT3CodeProjectSummaries",
+  )(function* () {
+    const discovered = yield* discoverT3CodeDatabases();
+    const databases: Array<{
+      readonly candidate: T3CodeDatabaseReader.T3CodeDatabaseCandidate;
+      readonly projects: ReadonlyArray<T3CodeDatabaseReader.T3CodeDatabaseProjectSummary>;
+    }> = [];
+    const sourceErrors: Array<AgentSessionSourceError> = [];
+
+    for (const { candidate } of discovered) {
+      const result = yield* T3CodeDatabaseReader.readT3CodeDatabaseProjects(
+        candidate.databasePath,
+        { cache: t3CodeDatabaseCache },
+      ).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+        Effect.map((projects) => ({ _tag: "Ok" as const, projects })),
+        Effect.catch((error) =>
+          Effect.succeed({ _tag: "Error" as const, error: mapT3DatabaseError(error) }),
         ),
       );
-    const importedProjectsByRoot = new Map<string, (typeof importedProjects)[number]>();
-    for (const project of importedProjects) {
-      const projectRoot = path.resolve(expandHomePath(project.workspaceRoot, homeDir));
-      importedProjectsByRoot.set(normalizeProjectPathForComparison(projectRoot), project);
-      importedProjectsByRoot.set(yield* directoryIdentity(projectRoot), project);
+      if (result._tag === "Error") {
+        sourceErrors.push(result.error);
+        continue;
+      }
+      databases.push({ candidate, projects: result.projects });
     }
 
-    const candidates: Array<AgentSessionProjectCandidate> = [];
-    for (const [key, entry] of merged.entries()) {
-      const importedProject =
-        importedProjectsByRoot.get(normalizeProjectPathForComparison(entry.path)) ??
-        importedProjectsByRoot.get(key);
-      const candidatePath = importedProject?.workspaceRoot ?? entry.path;
-      candidates.push({
-        path: candidatePath,
-        title: path.basename(candidatePath) || candidatePath,
-        ...(importedProject === undefined ? {} : { projectId: importedProject.id }),
-        sources: entry.sources,
-        threadCount: entry.threadCount,
-        lastActiveAt:
-          entry.lastActiveAtMs === null
-            ? null
-            : DateTime.formatIso(DateTime.makeUnsafe(entry.lastActiveAtMs)),
-        alreadyImported: importedProject !== undefined,
-        git: entry.git,
-      });
-    }
-
-    candidates.sort((left, right) => {
-      if (left.lastActiveAt === right.lastActiveAt) return left.path.localeCompare(right.path);
-      if (left.lastActiveAt === null) return 1;
-      if (right.lastActiveAt === null) return -1;
-      return right.lastActiveAt.localeCompare(left.lastActiveAt);
-    });
-
-    return {
-      candidates,
-      scannedAt: DateTime.formatIso(yield* DateTime.now),
-      ...(truncated ? { truncated: true } : {}),
-    };
+    return { databases, sourceErrors };
   });
+
+  const collectT3CodeProjectThreads = Effect.fn("AgentSessionScanner.collectT3CodeProjectThreads")(
+    function* (input: {
+      readonly rootIdentity: string;
+      readonly includeMessages: boolean;
+      readonly sessionIds?: ReadonlyArray<string>;
+    }) {
+      const discovered = yield* discoverT3CodeDatabases();
+      const databases: Array<{
+        readonly candidate: T3CodeDatabaseReader.T3CodeDatabaseCandidate;
+        readonly identity: TranscriptIdentity;
+        readonly threads: ReadonlyArray<T3CodeDatabaseReader.T3CodeDatabaseThread>;
+        readonly totalCount: number;
+        readonly truncated: boolean;
+      }> = [];
+      const sourceErrors: Array<AgentSessionSourceError> = [];
+      const rootMatchCache = new Map<string, boolean>();
+
+      const matchWorkspaceRoot = Effect.fnUntraced(function* (rawWorkspaceRoot: string) {
+        const expanded = expandHomePath(rawWorkspaceRoot.trim(), homeDir);
+        if (!path.isAbsolute(expanded)) return false;
+        const resolved = path.resolve(expanded);
+        const cached = rootMatchCache.get(resolved);
+        if (cached !== undefined) return cached;
+        let matches = (yield* directoryIdentity(resolved)) === input.rootIdentity;
+        if (!matches) {
+          const project = (yield* resolveDirectoryProjects([resolved])).get(resolved) ?? null;
+          matches = project?.key === input.rootIdentity;
+        }
+        rootMatchCache.set(resolved, matches);
+        return matches;
+      });
+
+      for (const { candidate, identity } of discovered) {
+        const threadIds =
+          input.sessionIds === undefined
+            ? undefined
+            : Array.from(
+                new Set(
+                  input.sessionIds.flatMap((id) => {
+                    const prefix = `${candidate.providerInstanceId}:`;
+                    if (id.startsWith(prefix)) {
+                      const bare = id.slice(prefix.length);
+                      return bare.length > 0 ? [bare, id] : [id];
+                    }
+                    return [id];
+                  }),
+                ),
+              );
+        const result = yield* T3CodeDatabaseReader.readT3CodeDatabaseThreads(
+          candidate.databasePath,
+          {
+            cache: t3CodeDatabaseCache,
+            cacheScopeKey: input.rootIdentity,
+            matchWorkspaceRoot,
+            includeMessages: input.includeMessages,
+            ...(threadIds === undefined ? {} : { threadIds }),
+          },
+        ).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.map((data) => ({ _tag: "Ok" as const, data })),
+          Effect.catch((error) =>
+            Effect.succeed({ _tag: "Error" as const, error: mapT3DatabaseError(error) }),
+          ),
+        );
+        if (result._tag === "Error") {
+          sourceErrors.push(result.error);
+          continue;
+        }
+        databases.push({
+          candidate,
+          identity,
+          threads: result.data.threads,
+          totalCount: result.data.totalCount,
+          truncated: result.data.truncated,
+        });
+      }
+
+      return { databases, sourceErrors };
+    },
+  );
+
+  const scan: AgentSessionScanner["Service"]["scan"] = Effect.fn("AgentSessionScanner.scan")(
+    function* (input?: AgentSessionScanInput) {
+      cachedCandidates = yield* collectCandidates();
+      const { candidates: raw, truncated } = cachedCandidates;
+      const t3Code =
+        input?.includeT3Code === true
+          ? yield* collectT3CodeProjectSummaries()
+          : { databases: [], sourceErrors: [] };
+
+      const merged = new Map<
+        string,
+        {
+          path: string;
+          sources: Array<AgentSessionSource>;
+          threadCount: number;
+          lastActiveAtMs: number | null;
+          git: AgentSessionProjectGit | null;
+        }
+      >();
+      const directoryProjects = yield* resolveDirectoryProjects([
+        ...raw.flatMap((candidate) => {
+          const expanded = expandHomePath(candidate.cwd.trim(), homeDir);
+          return path.isAbsolute(expanded) ? [path.resolve(expanded)] : [];
+        }),
+        ...t3Code.databases.flatMap((db) =>
+          db.projects.flatMap((projectSummary) => {
+            const expanded = expandHomePath(projectSummary.workspaceRoot.trim(), homeDir);
+            return path.isAbsolute(expanded) ? [path.resolve(expanded)] : [];
+          }),
+        ),
+      ]);
+
+      const addToMerged = (input: {
+        readonly project: NonNullable<ReturnType<typeof directoryProjects.get>>;
+        readonly source: AgentSessionSource;
+        readonly threadCount: number;
+        readonly lastActiveAtMs: number | null;
+      }) => {
+        const existing = merged.get(input.project.key);
+        if (!existing) {
+          merged.set(input.project.key, {
+            path: input.project.path,
+            sources: [input.source],
+            threadCount: input.threadCount,
+            lastActiveAtMs: input.lastActiveAtMs,
+            git: input.project.git,
+          });
+          return;
+        }
+        if (!existing.sources.includes(input.source)) {
+          existing.sources.push(input.source);
+        }
+        existing.threadCount += input.threadCount;
+        existing.lastActiveAtMs =
+          existing.lastActiveAtMs === null || input.lastActiveAtMs === null
+            ? (existing.lastActiveAtMs ?? input.lastActiveAtMs)
+            : Math.max(existing.lastActiveAtMs, input.lastActiveAtMs);
+      };
+
+      for (const candidate of raw) {
+        const expanded = expandHomePath(candidate.cwd.trim(), homeDir);
+        if (!path.isAbsolute(expanded)) continue;
+        const project = directoryProjects.get(path.resolve(expanded));
+        if (project === undefined || project === null) continue;
+        addToMerged({
+          project,
+          source: candidate.source,
+          threadCount: candidate.threadCount,
+          lastActiveAtMs: candidate.lastActiveAtMs,
+        });
+      }
+
+      for (const db of t3Code.databases) {
+        for (const projectSummary of db.projects) {
+          const expanded = expandHomePath(projectSummary.workspaceRoot.trim(), homeDir);
+          if (!path.isAbsolute(expanded)) continue;
+          const project = directoryProjects.get(path.resolve(expanded));
+          if (project === undefined || project === null) continue;
+          const parsedUpdated =
+            projectSummary.lastActiveAt === null
+              ? Option.none()
+              : DateTime.make(projectSummary.lastActiveAt);
+          const updatedAtMs = Option.isSome(parsedUpdated)
+            ? DateTime.toEpochMillis(parsedUpdated.value)
+            : null;
+          addToMerged({
+            project,
+            source: "t3code",
+            threadCount: projectSummary.threadCount,
+            lastActiveAtMs: updatedAtMs,
+          });
+        }
+      }
+
+      // Resolve persisted roots too; transcripts may use different symlinks to the same directory.
+      const importedProjects = yield* projectStore
+        .listShells()
+        .pipe(
+          Effect.mapError(
+            (cause) => new AgentSessionScanError({ operation: "read-projects", cause }),
+          ),
+        );
+      const importedProjectsByRoot = new Map<string, (typeof importedProjects)[number]>();
+      for (const project of importedProjects) {
+        const projectRoot = path.resolve(expandHomePath(project.workspaceRoot, homeDir));
+        importedProjectsByRoot.set(normalizeProjectPathForComparison(projectRoot), project);
+        importedProjectsByRoot.set(yield* directoryIdentity(projectRoot), project);
+      }
+
+      const candidates: Array<AgentSessionProjectCandidate> = [];
+      for (const [key, entry] of merged.entries()) {
+        const importedProject =
+          importedProjectsByRoot.get(normalizeProjectPathForComparison(entry.path)) ??
+          importedProjectsByRoot.get(key);
+        const candidatePath = importedProject?.workspaceRoot ?? entry.path;
+        candidates.push({
+          path: candidatePath,
+          title: path.basename(candidatePath) || candidatePath,
+          ...(importedProject === undefined ? {} : { projectId: importedProject.id }),
+          sources: entry.sources,
+          threadCount: entry.threadCount,
+          lastActiveAt:
+            entry.lastActiveAtMs === null
+              ? null
+              : DateTime.formatIso(DateTime.makeUnsafe(entry.lastActiveAtMs)),
+          alreadyImported: importedProject !== undefined,
+          git: entry.git,
+        });
+      }
+
+      candidates.sort((left, right) => {
+        if (left.lastActiveAt === right.lastActiveAt) return left.path.localeCompare(right.path);
+        if (left.lastActiveAt === null) return 1;
+        if (right.lastActiveAt === null) return -1;
+        return right.lastActiveAt.localeCompare(left.lastActiveAt);
+      });
+
+      return {
+        candidates,
+        scannedAt: DateTime.formatIso(yield* DateTime.now),
+        ...(truncated ? { truncated: true } : {}),
+        ...(t3Code.sourceErrors.length > 0 ? { sourceErrors: t3Code.sourceErrors } : {}),
+      };
+    },
+  );
 
   const prepareRecentThreads = Effect.fn("AgentSessionScanner.prepareRecentThreads")(function* (
     workspaceRoot: string,
     completedSources: ReadonlyArray<AgentSessionImportSource>,
+    options?: {
+      readonly includeOld?: boolean;
+      readonly refreshCandidates?: boolean;
+      readonly truncation?: {
+        truncated: boolean;
+        omittedCount: number;
+        discoveryTruncated: boolean;
+      };
+    },
   ) {
+    const includeOld = options?.includeOld === true;
     const root = path.resolve(expandHomePath(workspaceRoot, homeDir));
     const realRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
     if (isExcludedProjectPath(root) || isExcludedProjectPath(realRoot, realT3Dirs)) {
@@ -2214,10 +2476,18 @@ export const make = Effect.gen(function* () {
     const cutoffMs = nowMs - RECENT_THREAD_WINDOW_MS;
 
     // Imports recorded since a budget-truncated collection can free budget for transcripts it cut off.
-    if (cachedCandidates === null || cachedCandidates.metadataTruncated) {
+    if (
+      options?.refreshCandidates === true ||
+      cachedCandidates === null ||
+      cachedCandidates.metadataTruncated
+    ) {
       cachedCandidates = yield* collectCandidates();
     }
     const { candidates } = cachedCandidates;
+    if (options?.truncation !== undefined && cachedCandidates.truncated) {
+      options.truncation.truncated = true;
+      options.truncation.discoveryTruncated = true;
+    }
 
     // The scan counts a linked worktree's sessions toward its main checkout, so import them with it.
     const candidateDirectories = candidates.flatMap((candidate) => {
@@ -2286,8 +2556,7 @@ export const make = Effect.gen(function* () {
       for (const transcript of candidate.transcripts) {
         if (
           transcript.mtimeMs === null ||
-          transcript.mtimeMs < cutoffMs ||
-          transcript.mtimeMs > nowMs
+          (!includeOld && (transcript.mtimeMs < cutoffMs || transcript.mtimeMs > nowMs))
         ) {
           continue;
         }
@@ -2402,6 +2671,10 @@ export const make = Effect.gen(function* () {
             `${candidate.providerInstanceId}\0${transcript.filePath}`,
           );
           if (completed === undefined && (transcriptsRemaining === 0 || bytesRemaining === 0)) {
+            if (options?.truncation !== undefined) {
+              options.truncation.truncated = true;
+              options.truncation.omittedCount += 1;
+            }
             return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
           }
           const stats = yield* statOption(transcript.filePath);
@@ -2429,6 +2702,16 @@ export const make = Effect.gen(function* () {
             (isCompressedTranscript(transcript.filePath) &&
               decompressionBudget.bytesRemaining === 0)
           ) {
+            if (
+              options?.truncation !== undefined &&
+              (transcriptsRemaining === 0 ||
+                identity.size > bytesRemaining ||
+                (isCompressedTranscript(transcript.filePath) &&
+                  decompressionBudget.bytesRemaining === 0))
+            ) {
+              options.truncation.truncated = true;
+              options.truncation.omittedCount += 1;
+            }
             return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
           }
           bytesRemaining -= identity.size;
@@ -2533,7 +2816,90 @@ export const make = Effect.gen(function* () {
     completedSources = [],
   ) => Stream.unwrap(prepareRecentThreads(workspaceRoot, completedSources));
 
-  return AgentSessionScanner.of({ scan, recentThreads });
+  const projectSessions: AgentSessionScanner["Service"]["projectSessions"] = Effect.fn(
+    "AgentSessionScanner.projectSessions",
+  )(function* (workspaceRoot, options) {
+    const root = path.resolve(expandHomePath(workspaceRoot, homeDir));
+    const realRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
+    if (isExcludedProjectPath(root) || isExcludedProjectPath(realRoot, realT3Dirs)) {
+      return { sessions: [], sourceErrors: [] };
+    }
+    const rootIdentity = yield* directoryIdentity(root);
+    const fileTruncation = { truncated: false, omittedCount: 0, discoveryTruncated: false };
+    const fileStream = yield* prepareRecentThreads(workspaceRoot, [], {
+      includeOld: options?.includeOld ?? true,
+      refreshCandidates: true,
+      truncation: fileTruncation,
+    });
+    const fileOutcomes = yield* Stream.runCollect(fileStream);
+    const sessions: Array<AgentSessionProjectSession> = [];
+    for (const outcome of fileOutcomes) {
+      if (outcome._tag !== "Importable") continue;
+      sessions.push({
+        thread: outcome.thread,
+        source: outcome.source,
+        worktree: outcome.worktree,
+      });
+    }
+
+    const t3Code = yield* collectT3CodeProjectThreads({
+      rootIdentity,
+      includeMessages: options?.includeMessages ?? true,
+      ...(options?.sessionIds === undefined ? {} : { sessionIds: options.sessionIds }),
+    });
+    const seenT3Keys = new Set<string>();
+    let t3Truncated = false;
+    let t3OmittedCount = 0;
+    for (const db of t3Code.databases) {
+      if (db.truncated) t3Truncated = true;
+      t3OmittedCount += Math.max(0, db.totalCount - db.threads.length);
+      for (const thread of db.threads) {
+        const key = `${db.candidate.providerInstanceId}\0${thread.threadId}`;
+        if (seenT3Keys.has(key)) continue;
+        seenT3Keys.add(key);
+        sessions.push({
+          thread: {
+            source: "t3code",
+            providerInstanceId: db.candidate.providerInstanceId,
+            providerSessionId: thread.threadId,
+            title: thread.title,
+            model: thread.model,
+            originalProviderInstanceId: thread.originalProviderInstanceId,
+            createdAt: thread.createdAt,
+            updatedAt: thread.updatedAt,
+            messages: thread.messages,
+            messageCount: thread.messageCount,
+            omittedMessageCount: thread.omittedMessageCount,
+          },
+          source: {
+            ...db.identity,
+            provider: "t3code",
+            providerInstanceId: db.candidate.providerInstanceId,
+            providerSessionId: thread.threadId,
+          },
+          worktree: null,
+        });
+      }
+    }
+
+    sessions.sort(
+      (left, right) =>
+        right.thread.updatedAt.localeCompare(left.thread.updatedAt) ||
+        left.thread.providerSessionId.localeCompare(right.thread.providerSessionId),
+    );
+    const truncated = fileTruncation.truncated || t3Truncated;
+    const totalCount = fileTruncation.discoveryTruncated
+      ? undefined
+      : sessions.length + fileTruncation.omittedCount + t3OmittedCount;
+    return {
+      sessions,
+      sourceErrors: t3Code.sourceErrors,
+      truncated,
+      ...(totalCount === undefined ? {} : { totalCount }),
+    };
+  });
+
+  return AgentSessionScanner.of({ scan, recentThreads, projectSessions });
 });
 
 export const layer = Layer.effect(AgentSessionScanner, make).pipe(
