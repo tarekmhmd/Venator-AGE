@@ -142,12 +142,22 @@ export class AgentSessionImportProjectChangedError extends Schema.TaggedError<Ag
   }
 }
 
+export class AgentSessionImportSelectionRequiredError extends Schema.TaggedError<AgentSessionImportSelectionRequiredError>()(
+  "AgentSessionImportSelectionRequiredError",
+  { projectId: ProjectId },
+) {
+  override get message(): string {
+    return "Select at least one session when importing in copy mode.";
+  }
+}
+
 export const AgentSessionImportResult = Schema.Struct({
   importedCount: NonNegativeInt,
   skippedCount: NonNegativeInt,
   alreadyCopiedCount: Schema.optional(NonNegativeInt),
   importedThreadIds: Schema.optional(Schema.Array(ThreadId)),
   alreadyCopiedThreadIds: Schema.optional(Schema.Array(ThreadId)),
+  alreadyCopiedSessionKeys: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
 });
 export type AgentSessionImportResult = typeof AgentSessionImportResult.Type;
 
