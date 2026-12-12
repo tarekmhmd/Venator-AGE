@@ -4,10 +4,13 @@ import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
   agentSessionKey,
+  defaultInstanceIdForDriver,
   isRuntimeModeAbove,
+  resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
   AgentSessionImportProjectChangedError,
   AgentSessionImportProjectNotFoundError,
+  AgentSessionImportSelectionRequiredError,
   AgentSessionScanError,
   AgentSessionSource,
   EventId,
@@ -92,6 +95,41 @@ function continueAvailability(thread: AgentSessionScanner.AgentSessionThread): {
   return { canContinue: true, reason: null };
 }
 
+const BUILT_IN_DEFAULT_DRIVERS = new Set<string>(
+  Object.keys(DEFAULT_MODEL_BY_PROVIDER).filter((driver) => driver !== "acpRegistry"),
+);
+
+function builtInDriverForInstanceId(
+  instanceId: ProviderInstanceId,
+): ProviderDriverKind | undefined {
+  return BUILT_IN_DEFAULT_DRIVERS.has(instanceId) ? ProviderDriverKind.make(instanceId) : undefined;
+}
+
+function inferDriverFromModel(model: string | null): ProviderDriverKind | undefined {
+  if (model === null) return undefined;
+  const normalized = model.trim().toLowerCase();
+  if (normalized.startsWith("claude-")) return ProviderDriverKind.make("claudeAgent");
+  if (normalized.startsWith("gpt-") || /^o\d/.test(normalized)) {
+    return ProviderDriverKind.make("codex");
+  }
+  if (normalized.startsWith("gemini-")) return ProviderDriverKind.make("antigravity");
+  return undefined;
+}
+
+function resolveEnabledCopyInstance(
+  settings: ContractServerSettings,
+  projectId: ProjectId,
+  instanceId: ProviderInstanceId,
+): { readonly driver: ProviderDriverKind; readonly instanceId: ProviderInstanceId } | null {
+  const configured = Object.hasOwn(settings.providerInstances, instanceId)
+    ? settings.providerInstances[instanceId]
+    : undefined;
+  const driver = configured?.driver ?? builtInDriverForInstanceId(instanceId);
+  if (driver === undefined) return null;
+  if (!resolveProjectProviderInstanceEnabled(settings, projectId, instanceId)) return null;
+  return { driver, instanceId };
+}
+
 function resolveCopyModelSelection(input: {
   readonly thread: AgentSessionScanner.AgentSessionThread;
   readonly project: OrchestrationProjectShell;
@@ -109,22 +147,49 @@ function resolveCopyModelSelection(input: {
     decodeProviderInstanceId(input.thread.originalProviderInstanceId),
   );
   if (originalInstanceId !== undefined) {
-    const configured = input.settings.providerInstances[originalInstanceId];
-    if (configured !== undefined && resolveProviderInstanceEnabled(configured)) {
-      const driver = configured.driver;
+    const resolved = resolveEnabledCopyInstance(
+      input.settings,
+      input.project.id,
+      originalInstanceId,
+    );
+    if (resolved !== null) {
       return {
-        driver,
+        driver: resolved.driver,
         modelSelection: {
-          instanceId: originalInstanceId,
-          model: input.thread.model ?? DEFAULT_MODEL_BY_PROVIDER[driver] ?? DEFAULT_MODEL,
+          instanceId: resolved.instanceId,
+          model: input.thread.model ?? DEFAULT_MODEL_BY_PROVIDER[resolved.driver] ?? DEFAULT_MODEL,
+        },
+      };
+    }
+  }
+  const inferredDriver = inferDriverFromModel(input.thread.model);
+  if (inferredDriver !== undefined) {
+    const inferred = resolveEnabledCopyInstance(
+      input.settings,
+      input.project.id,
+      defaultInstanceIdForDriver(inferredDriver),
+    );
+    if (inferred !== null) {
+      return {
+        driver: inferred.driver,
+        modelSelection: {
+          instanceId: inferred.instanceId,
+          model: input.thread.model ?? DEFAULT_MODEL_BY_PROVIDER[inferred.driver] ?? DEFAULT_MODEL,
         },
       };
     }
   }
   if (input.project.defaultModelSelection !== null) {
-    const configured =
-      input.settings.providerInstances[input.project.defaultModelSelection.instanceId];
-    const driver = configured?.driver ?? ProviderDriverKind.make("codex");
+    const configured = Object.hasOwn(
+      input.settings.providerInstances,
+      input.project.defaultModelSelection.instanceId,
+    )
+      ? input.settings.providerInstances[input.project.defaultModelSelection.instanceId]
+      : undefined;
+    const driver =
+      configured?.driver ??
+      builtInDriverForInstanceId(input.project.defaultModelSelection.instanceId) ??
+      ProviderDriverKind.make("codex");
     return { driver, modelSelection: input.project.defaultModelSelection };
   }
   for (const [instanceId, config] of Object.entries(input.settings.providerInstances)) {
@@ -727,6 +792,10 @@ const make = Effect.gen(function* () {
   const importRecentAgentThreads = Effect.fn("importRecentAgentThreadsV2")(function* (
     input: AgentSessionImportInput,
   ) {
+    const mode = input.mode ?? "continue";
+    if (mode === "copy" && (input.sessionIds === undefined || input.sessionIds.length === 0)) {
+      return yield* new AgentSessionImportSelectionRequiredError({ projectId: input.projectId });
+    }
     const project = yield* loadProject(input.projectId);
     if (
       input.expectedWorkspaceRoot !== undefined &&
@@ -735,7 +804,6 @@ const make = Effect.gen(function* () {
     ) {
       return yield* new AgentSessionImportProjectChangedError({ projectId: input.projectId });
     }
-    const mode = input.mode ?? "continue";
     const selectedSessionIds = input.sessionIds === undefined ? null : new Set(input.sessionIds);
     const matchesSelection = (providerInstanceId: ProviderInstanceId, providerSessionId: string) =>
       selectedSessionIds === null ||
@@ -779,6 +847,7 @@ const make = Effect.gen(function* () {
       );
       const importedThreadIds: Array<ThreadId> = [];
       const alreadyCopiedThreadIds: Array<ThreadId> = [];
+      const alreadyCopiedSessionKeys: Array<string> = [];
       let importedCount = 0;
       let skippedCount = 0;
       let alreadyCopiedCount = 0;
@@ -798,6 +867,7 @@ const make = Effect.gen(function* () {
         if (existingCopies.length > 0 && input.allowDuplicateCopy !== true) {
           alreadyCopiedCount += 1;
           alreadyCopiedThreadIds.push(...existingCopies);
+          alreadyCopiedSessionKeys.push(sessionKey);
           continue;
         }
         const copiedThreadId = yield* copySession({
@@ -830,6 +900,7 @@ const make = Effect.gen(function* () {
         alreadyCopiedCount,
         importedThreadIds,
         alreadyCopiedThreadIds,
+        alreadyCopiedSessionKeys,
       } satisfies AgentSessionImportResult;
     }
 
