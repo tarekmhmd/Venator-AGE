@@ -6303,6 +6303,8 @@
   "abd95723403df0ca": [["project"], "에서 새 스레드"],
   "7ad1ff3a368cfe88": "다음에서 새 스레드...",
   "571ffaa4bc0b1432": "프로젝트 없이 새 스레드",
+  "f472c6cd157d4d7a": "스레드 가져오기",
+  "eb45f57937e9d20b": "Continue or copy conversations from Claude Code, Codex, Pi, or T3 Code",
   "9a9813c9ac981d18": "이슈 분류",
   "e11e974339bb75ad": "에이전트가 T3 Code 문제를 조사하고 이슈 작성을 돕습니다",
   "cfbdf75fdb0c8102": "사용자 지정 프런트엔드",
@@ -6562,7 +6564,6 @@
   "9c170b740c6ee6ef": "일반 설정",
   "b4030b5e5856e9dd": "프로필 및 에이전트",
   "ad316fcbc8c3b93e": "사용자 지정 및 설정",
-  "f472c6cd157d4d7a": "스레드 가져오기",
   "957eba58a87e9277": "새 창",
   "e1406cb6c1428090": "미래의 유효한 날짜와 시간을 선택하세요.",
   "578d93cf12c118e9": "양수 기간을 입력하세요.",
@@ -7115,36 +7116,119 @@
   "c65de112b48a66ed": "페어링 링크 추가",
   "bc8ab792af1d656f": "컴퓨터에서 실행:",
   "0ba14e4e920cfa00": "또는 데스크톱 앱 다운로드",
-  "8381b2efef5332ad": "선택한 스레드를 계속할 수 없습니다. 원래 기록은 변경되지 않았습니다.",
-  "1b0ccb93c68557da": "새 대화로 컨텍스트를 가져오기 전에 프로젝트를 여세요.",
-  "2a16d6f5ed013e51": "새 대화를 열 수 없습니다. 원래 스레드는 변경되지 않았습니다.",
-  "4d06464be65262c7": "Claude Code, Codex, Antigravity 또는 T3 Code의 대화를 VENATOR로 가져옵니다. 원래 스레드를 계속할지, 컨텍스트를 새 대화로 복사할지 선택하세요.",
-  "f90f0350d232b28f": "스레드 필터",
-  "7a06c344a44a1337": "선택 해제",
-  "9dd213c5175c8eca": "모두 선택",
-  "9cec2fd3183ff871": "다른 에이전트의 대화를 찾는 중…",
-  "fb2a588454b9c131": "다른 에이전트의 대화를 찾지 못했습니다.",
-  "2548c3e6d3e1982f": "이 필터와 일치하는 스레드가 없습니다.",
+  "a5f7a2be213b6c6b": "Bring conversations from Claude Code, Codex, Pi, or T3 Code into VENATOR. Choose whether to continue the original session or copy its full history into a new conversation.",
+  "fcc3128b08de70fe": "프로젝트 선택",
+  "e7b0ce2498bfc59a": "VENATOR projects",
+  "4b05e193aa384955": "Other folders with agent sessions",
   "cc81d7aa968a3238": "VENATOR 프로젝트 없음",
-  "30bcaabf1f86e672": "메시지 1개",
-  "3bb6342e50a484e9": ["메시지 ", ["_gt_1"], "개"],
-  "7f96f0518e0df029": "스레드를 계속하면 해당 기록이 VENATOR 프로젝트로 가져와집니다. 컨텍스트 가져오기는 새 초안만 만들며, 원래 대화는 절대 변경, 이동 또는 삭제되지 않습니다.",
-  "554e21b8e7c3695c": "1개 선택됨",
-  "e0a9f98e9040737d": [["_gt_1"], "개 선택됨"],
-  "744985ab3a0d1e4e": "취소",
-  "e544353b2d8a5979": "여는 중…",
-  "f906ba3bce82a8b7": "컨텍스트를 새 대화로 가져오기",
-  "d4a6dda40fa4038d": "계속하는 중…",
-  "3edc1222b4ff5c6a": "원래 스레드 계속",
-  "8bb233246bd327a6": [
+  "eeadc1f1dae8b855": [
     [
       "count",
       "plural",
       {
-        "other": [["path"], "에서 대화 ", ["count"], "개를 찾았습니다"]
+        "one": [
+          "Add ",
+          ["path"],
+          " as a VENATOR project before importing its 1 discovered session."
+        ],
+        "other": [
+          "Add ",
+          ["path"],
+          " as a VENATOR project before importing its ",
+          ["count"],
+          " discovered sessions."
+        ]
       }
     ]
   ],
+  "1fe08524581b7411": "Looking for projects and agent sessions…",
+  "1d4ff4374f343b9b": "No VENATOR project is open yet. Add a project folder first to list and import its sessions.",
+  "48f790c472697fee": "Importing reads the source conversation without modifying, moving, or deleting it.",
+  "744985ab3a0d1e4e": "취소",
+  "00b5a800644e1026": "Copy into a new conversation",
+  "8c86aa28b9e4e3b8": "Continue original session",
+  "133c48a3ebc5a98d": "Could not copy the selected sessions. Their original conversations were left untouched.",
+  "2878bf908256470e": "Could not continue the selected sessions. Their original conversations were left untouched.",
+  "e523781c6c5812a5": "Filter sessions",
+  "7a06c344a44a1337": "선택 해제",
+  "9dd213c5175c8eca": "모두 선택",
+  "03245276525723fe": "Refresh sessions",
+  "f3df3ef84126e598": "Loading sessions…",
+  "6958c12e7c5bf16f": "다시 시도",
+  "935e45d3cf19cde4": "No conversations from other agents were found for this project.",
+  "3b876f74b68a8ee2": "No sessions match this filter.",
+  "b96b4264b607f97a": "Already continued",
+  "f597169395a0589b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Already copied",
+        "other": ["Copied ", ["count"], " times"]
+      }
+    ]
+  ],
+  "81656b2875b64367": "Copy only",
+  "8a809fd0a8fd7934": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 message",
+        "other": [["count"], " messages"]
+      }
+    ]
+  ],
+  "55cea8464b1dcf40": ["(", ["count"], " earlier omitted)"],
+  "a2bd34585717fb4a": [
+    "Showing ",
+    ["shown"],
+    " of ",
+    ["total"],
+    ". Older sessions are not listed."
+  ],
+  "435b6f1ea32d46b3": ["Showing ", ["shown"], ". Older sessions are not listed."],
+  "8ca58ea66af2bf44": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Continue original session is disabled because 1 selected session cannot be resumed natively. Use Copy into a new conversation instead.",
+        "other": [
+          "Continue original session is disabled because ",
+          ["count"],
+          " selected sessions cannot be resumed natively. Use Copy into a new conversation instead."
+        ]
+      }
+    ]
+  ],
+  "b47ca00a48eb7cad": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 selected session was already copied into this project.",
+        "other": [["count"], " selected sessions were already copied into this project."]
+      }
+    ]
+  ],
+  "be8b24dc3fab2790": "Create another copy",
+  "1ee39d179629c4ed": "This connection does not have permission to import threads.",
+  "d4f879249a73c917": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 selected",
+        "other": [["count"], " selected"]
+      }
+    ]
+  ],
+  "d8eca5a03471fa48": "Copying…",
+  "d4a6dda40fa4038d": "계속하는 중…",
+  "e6cf79030c3651e1": "T3 Code sessions can only be copied into a new conversation.",
+  "35e8ffec350310fc": "This session ID cannot be resumed natively; copy it into a new conversation instead.",
+  "d175bdcbcb6d047e": "This session cannot be resumed natively.",
   "0e79b7a6508a6286": "그다음",
   "363b9991fa23d36b": [
     "이미 ",
@@ -7215,7 +7299,6 @@
   "870b48c4ace8376f": [["name"], " 복제 취소됨"],
   "0d56a11efaf66ce6": [["name"], "을(를) 복제하지 못했습니다"],
   "84d76d3ec5a94203": "복제에 실패했습니다.",
-  "6958c12e7c5bf16f": "다시 시도",
   "2722434ea4c58f16": "복제를 다시 시도하지 못했습니다",
   "006696ad3b4cd3fd": "프로젝트 제거",
   "f09f5d0ff34c855e": [["labels"], "에도 있음"],
@@ -11445,6 +11528,7 @@
   "9a17753b519411c1": "t3.chat에서 연결을 확인합니다.",
   "1cfb37b6d2f91c9e": "연결 해제하는 중…",
   "924e0352121dc0b3": "연결 해제",
+  "e544353b2d8a5979": "여는 중…",
   "7a4db055ee56bc24": "T3 Chat 연결",
   "047c980f665d118c": [
     "Premier · 최대 ",
@@ -18464,7 +18548,6 @@
   "54a91ff60df73f67": "실행 위치",
   "38a217dd7e45602f": "사용할 수 없는 환경",
   "7fb7c49543b38696": "예: Sentry 이슈 확인",
-  "fcc3128b08de70fe": "프로젝트 선택",
   "855b8ea5de8616f2": "체크아웃 경로",
   "86d681e02962bb29": "프롬프트",
   "e5e19dc51cb59522": "실행될 때마다 에이전트가 무엇을 해야 하나요?",
