@@ -2458,17 +2458,19 @@ export const make = Effect.gen(function* () {
     options?: {
       readonly includeOld?: boolean;
       readonly refreshCandidates?: boolean;
+      readonly allowExcludedRoot?: boolean;
       readonly truncation?: {
-        truncated: boolean;
         omittedCount: number;
-        discoveryTruncated: boolean;
       };
     },
   ) {
     const includeOld = options?.includeOld === true;
     const root = path.resolve(expandHomePath(workspaceRoot, homeDir));
     const realRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
-    if (isExcludedProjectPath(root) || isExcludedProjectPath(realRoot, realT3Dirs)) {
+    if (
+      options?.allowExcludedRoot !== true &&
+      (isExcludedProjectPath(root) || isExcludedProjectPath(realRoot, realT3Dirs))
+    ) {
       return Stream.empty;
     }
     const rootIdentity = yield* directoryIdentity(root);
@@ -2484,10 +2486,6 @@ export const make = Effect.gen(function* () {
       cachedCandidates = yield* collectCandidates();
     }
     const { candidates } = cachedCandidates;
-    if (options?.truncation !== undefined && cachedCandidates.truncated) {
-      options.truncation.truncated = true;
-      options.truncation.discoveryTruncated = true;
-    }
 
     // The scan counts a linked worktree's sessions toward its main checkout, so import them with it.
     const candidateDirectories = candidates.flatMap((candidate) => {
@@ -2672,7 +2670,6 @@ export const make = Effect.gen(function* () {
           );
           if (completed === undefined && (transcriptsRemaining === 0 || bytesRemaining === 0)) {
             if (options?.truncation !== undefined) {
-              options.truncation.truncated = true;
               options.truncation.omittedCount += 1;
             }
             return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
@@ -2705,11 +2702,11 @@ export const make = Effect.gen(function* () {
             if (
               options?.truncation !== undefined &&
               (transcriptsRemaining === 0 ||
-                identity.size > bytesRemaining ||
+                (identity.size <= MAX_IMPORTED_TRANSCRIPT_BYTES &&
+                  identity.size > bytesRemaining) ||
                 (isCompressedTranscript(transcript.filePath) &&
                   decompressionBudget.bytesRemaining === 0))
             ) {
-              options.truncation.truncated = true;
               options.truncation.omittedCount += 1;
             }
             return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
@@ -2820,15 +2817,12 @@ export const make = Effect.gen(function* () {
     "AgentSessionScanner.projectSessions",
   )(function* (workspaceRoot, options) {
     const root = path.resolve(expandHomePath(workspaceRoot, homeDir));
-    const realRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
-    if (isExcludedProjectPath(root) || isExcludedProjectPath(realRoot, realT3Dirs)) {
-      return { sessions: [], sourceErrors: [] };
-    }
     const rootIdentity = yield* directoryIdentity(root);
-    const fileTruncation = { truncated: false, omittedCount: 0, discoveryTruncated: false };
+    const fileTruncation = { omittedCount: 0 };
     const fileStream = yield* prepareRecentThreads(workspaceRoot, [], {
       includeOld: options?.includeOld ?? true,
       refreshCandidates: true,
+      allowExcludedRoot: true,
       truncation: fileTruncation,
     });
     const fileOutcomes = yield* Stream.runCollect(fileStream);
@@ -2887,15 +2881,14 @@ export const make = Effect.gen(function* () {
         right.thread.updatedAt.localeCompare(left.thread.updatedAt) ||
         left.thread.providerSessionId.localeCompare(right.thread.providerSessionId),
     );
-    const truncated = fileTruncation.truncated || t3Truncated;
-    const totalCount = fileTruncation.discoveryTruncated
-      ? undefined
-      : sessions.length + fileTruncation.omittedCount + t3OmittedCount;
+    const omittedCount = fileTruncation.omittedCount + t3OmittedCount;
+    const truncated = omittedCount > 0 || t3Truncated;
+    const totalCount = sessions.length + omittedCount;
     return {
       sessions,
       sourceErrors: t3Code.sourceErrors,
       truncated,
-      ...(totalCount === undefined ? {} : { totalCount }),
+      totalCount,
     };
   });
 
