@@ -74,14 +74,18 @@ export function openImportThreadsDialog(request: ImportThreadsDialogRequest = {}
   useRequest.setState((state) => ({ request, session: state.session + 1 }));
 }
 
-function close(): void {
-  useRequest.setState({ request: null });
+function close(expectedSession?: number): void {
+  useRequest.setState((state) =>
+    expectedSession === undefined || state.session === expectedSession ? { request: null } : state,
+  );
 }
 
 export function ImportThreadsDialogHost() {
   const request = useRequest((state) => state.request);
   const session = useRequest((state) => state.session);
-  return request === null ? null : <ImportThreadsDialog key={session} request={request} />;
+  return request === null ? null : (
+    <ImportThreadsDialog key={session} request={request} session={session} />
+  );
 }
 
 const SOURCE_LABELS: Record<AgentSessionSource, string> = {
@@ -139,7 +143,13 @@ type ProjectTarget =
       readonly threadCount: number;
     };
 
-function ImportThreadsDialog({ request }: { readonly request: ImportThreadsDialogRequest }) {
+function ImportThreadsDialog({
+  request,
+  session,
+}: {
+  readonly request: ImportThreadsDialogRequest;
+  readonly session: number;
+}) {
   const gt = useGT();
   const projectPickerId = useId();
   const { environments } = useEnvironments();
@@ -200,6 +210,7 @@ function ImportThreadsDialog({ request }: { readonly request: ImportThreadsDialo
   })();
 
   const [selectedTargetKey, setSelectedTargetKey] = useState<string>(preferredProjectKey);
+  const [importing, setImporting] = useState(false);
   const effectiveTarget =
     allTargets.find((target) => target.key === selectedTargetKey) ??
     allTargets.find((target) => target.key === preferredProjectKey) ??
@@ -207,19 +218,22 @@ function ImportThreadsDialog({ request }: { readonly request: ImportThreadsDialo
     null;
 
   const scanning = scans.some((scan) => scan.isPending);
+  const closeThisDialog = () => close(session);
   const openAddProject = () => {
-    close();
+    if (importing) return;
+    closeThisDialog();
     openCommandPalette({ open: "add-project" });
   };
 
   return (
     <Dialog
       open
+      disablePointerDismissal={importing}
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open && !importing) closeThisDialog();
       }}
     >
-      <DialogPopup className="sm:max-w-2xl">
+      <DialogPopup className="sm:max-w-2xl" showCloseButton={!importing}>
         <DialogHeader>
           <DialogTitle>{gt`Import threads`}</DialogTitle>
           <DialogDescription>
@@ -234,6 +248,7 @@ function ImportThreadsDialog({ request }: { readonly request: ImportThreadsDialo
             </label>
             <Select
               value={effectiveTarget?.key ?? ""}
+              disabled={importing}
               onValueChange={(value) => {
                 if (typeof value === "string") setSelectedTargetKey(value);
               }}
@@ -303,6 +318,8 @@ function ImportThreadsDialog({ request }: { readonly request: ImportThreadsDialo
             projectId={effectiveTarget.projectId}
             workspaceRoot={effectiveTarget.workspaceRoot}
             request={request}
+            onBusyChange={setImporting}
+            onClose={closeThisDialog}
           />
         ) : (
           <>
@@ -361,7 +378,7 @@ function ImportThreadsDialog({ request }: { readonly request: ImportThreadsDialo
               </div>
             </DialogPanel>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={close}>
+              <Button type="button" variant="outline" onClick={closeThisDialog}>
                 {gt`Cancel`}
               </Button>
               <Button type="button" variant="outline" disabled>
@@ -383,11 +400,15 @@ function ProjectSessionsSection({
   projectId,
   workspaceRoot,
   request,
+  onBusyChange,
+  onClose,
 }: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly workspaceRoot: string;
   readonly request: ImportThreadsDialogRequest;
+  readonly onBusyChange: (busy: boolean) => void;
+  readonly onClose: () => void;
 }) {
   const gt = useGT();
   const resolveMessages = useMessages();
@@ -462,20 +483,26 @@ function ProjectSessionsSection({
   ) => {
     if (!canOperate || busy !== null || sessionIds.length === 0) return;
     setBusy(mode);
+    onBusyChange(true);
     setError(null);
     if (allowDuplicateCopy) setDuplicateCopyPrompt(null);
 
-    const result = await importSessions({
-      environmentId,
-      input: {
-        projectId,
-        ...(workspaceRoot.length > 0 ? { expectedWorkspaceRoot: workspaceRoot } : {}),
-        sessionIds: [...sessionIds],
-        mode,
-        ...(allowDuplicateCopy ? { allowDuplicateCopy: true } : {}),
-      },
-    });
-    setBusy(null);
+    let result: Awaited<ReturnType<typeof importSessions>>;
+    try {
+      result = await importSessions({
+        environmentId,
+        input: {
+          projectId,
+          ...(workspaceRoot.length > 0 ? { expectedWorkspaceRoot: workspaceRoot } : {}),
+          sessionIds: [...sessionIds],
+          mode,
+          ...(allowDuplicateCopy ? { allowDuplicateCopy: true } : {}),
+        },
+      });
+    } finally {
+      setBusy(null);
+      onBusyChange(false);
+    }
 
     if (result._tag !== "Success") {
       setError(
@@ -487,23 +514,80 @@ function ProjectSessionsSection({
     }
 
     registry.refresh(listAtom);
+    request.onImported?.({ mode, projectId, sessionIds, result: result.value });
 
+    const { importedCount, skippedCount } = result.value;
     const alreadyCopiedCount = result.value.alreadyCopiedCount ?? 0;
-    if (mode === "copy" && alreadyCopiedCount > 0 && !allowDuplicateCopy) {
-      const alreadyCopiedKeys = selected
-        .filter((session) => session.copyThreadIds.length > 0)
-        .map((session) => session.sessionKey);
+    const alreadyCopiedKeys =
+      mode === "copy" && alreadyCopiedCount > 0 && !allowDuplicateCopy
+        ? result.value.alreadyCopiedSessionKeys !== undefined
+          ? result.value.alreadyCopiedSessionKeys
+          : (() => {
+              const reportedThreadIds = new Set(result.value.alreadyCopiedThreadIds ?? []);
+              if (reportedThreadIds.size === 0) return [];
+              return selected
+                .filter((session) =>
+                  session.copyThreadIds.some((threadId) => reportedThreadIds.has(threadId)),
+                )
+                .map((session) => session.sessionKey);
+            })()
+        : [];
+
+    if (alreadyCopiedKeys.length > 0) {
       setDuplicateCopyPrompt({
-        sessionKeys: alreadyCopiedKeys.length > 0 ? alreadyCopiedKeys : sessionIds,
+        sessionKeys: alreadyCopiedKeys,
         alreadyCopiedCount,
-        importedCount: result.value.importedCount,
+        importedCount,
       });
-      request.onImported?.({ mode, projectId, sessionIds, result: result.value });
+    }
+
+    if (skippedCount > 0) {
+      setError(
+        importedCount > 0
+          ? gt`${plural(
+              { imported: importedCount },
+              {
+                one: part`${{ imported: importedCount }} session imported`,
+                other: part`${{ imported: importedCount }} sessions imported`,
+              },
+            )}, ${plural(
+              { skipped: skippedCount },
+              {
+                one: part`${{ skipped: skippedCount }} could not be imported. See the server log.`,
+                other: part`${{ skipped: skippedCount }} could not be imported. See the server log.`,
+              },
+            )}`
+          : gt`${plural(
+              { skipped: skippedCount },
+              {
+                one: "1 selected session could not be imported. See the server log.",
+                other: part`${{ skipped: skippedCount }} selected sessions could not be imported. See the server log.`,
+              },
+            )}`,
+      );
       return;
     }
 
-    request.onImported?.({ mode, projectId, sessionIds, result: result.value });
-    close();
+    if (alreadyCopiedKeys.length > 0) {
+      return;
+    }
+
+    if (importedCount === 0) {
+      setError(
+        mode === "copy" && alreadyCopiedCount > 0
+          ? gt`${plural(
+              { count: alreadyCopiedCount },
+              {
+                one: "1 selected session was already copied into this project.",
+                other: part`${{ count: alreadyCopiedCount }} selected sessions were already copied into this project.`,
+              },
+            )}`
+          : gt`No selected sessions were imported.`,
+      );
+      return;
+    }
+
+    onClose();
   };
 
   return (
@@ -716,7 +800,11 @@ function ProjectSessionsSection({
           <p className="text-muted-foreground text-xs">
             {gt`Importing reads the source conversation without modifying, moving, or deleting it.`}
           </p>
-          {error === null ? null : <p className="text-destructive-foreground text-sm">{error}</p>}
+          {error === null ? null : (
+            <p role="alert" className="text-destructive-foreground text-sm">
+              {error}
+            </p>
+          )}
         </div>
       </DialogPanel>
       <DialogFooter>
@@ -729,7 +817,14 @@ function ProjectSessionsSection({
             },
           )}`}
         </span>
-        <Button type="button" variant="outline" disabled={busy !== null} onClick={close}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy !== null}
+          onClick={() => {
+            if (busy === null) onClose();
+          }}
+        >
           {gt`Cancel`}
         </Button>
         <Button
